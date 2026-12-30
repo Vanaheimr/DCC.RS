@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/Vanaheimr/DCC.RS/actions/workflows/ci.yml/badge.svg)](https://github.com/Vanaheimr/DCC.RS/actions/workflows/ci.yml)
 [![Nightly](https://github.com/Vanaheimr/DCC.RS/actions/workflows/nightly.yml/badge.svg)](https://github.com/Vanaheimr/DCC.RS/actions/workflows/nightly.yml)
+[![Conformance CI](https://img.shields.io/github/actions/workflow/status/Vanaheimr/DCCConformanceTests/ci.yml?branch=master&label=Conformance%20CI)](https://github.com/Vanaheimr/DCCConformanceTests/actions/workflows/ci.yml)
 
 A native Rust port of selected [DCC.NET](https://github.com/Vanaheimr/DCC.NET)
 and [DCC.TS](https://github.com/Vanaheimr/DCC.TS) features for PTB **DCC 3.4.0-rc.4**
