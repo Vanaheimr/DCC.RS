@@ -276,7 +276,18 @@ impl Column {
     }
 
     fn write_values(&self, w: &mut Writer, rows: usize) -> Result<()> {
-        if self.name == "value" {
+        // The compact measurement codec compares its reconstructed XML with
+        // these columns. Apply the same decimal spelling to uncertainty
+        // magnitudes and coverage parameters while preserving their scale.
+        if matches!(
+            self.name.as_str(),
+            "value"
+                | "valueStandardMU"
+                | "valueExpandedMU"
+                | "coverageFactor"
+                | "coverageProbability"
+                | "degreesOfFreedom"
+        ) {
             if let Ok(value) = super::mcbor::canonical_number(&self.value) {
                 return w.text(&value);
             }

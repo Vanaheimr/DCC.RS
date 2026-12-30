@@ -3,12 +3,15 @@
 #![deny(missing_docs)]
 
 mod certificate;
+pub mod decision;
 pub mod dsi;
 pub mod gum;
 pub mod model;
 mod reading;
 mod reading_cbor;
 pub mod schema;
+pub mod schematron;
+pub mod signatures;
 
 pub use certificate::{DigitalCalibrationCertificate, Limits, SCHEMA_VERSION};
 pub use metrological_cbor::{Decimal, Distribution, Measurement, Uncertainty};

@@ -10,6 +10,38 @@ and **D-SI 2.3.0**. Validate certificates offline, read and write all four
 DCC rings, exchange complete mCBOR-DCC payloads and propagate correlated
 inputs with first-order GUM.
 
+## Check semantics and issue decisions
+
+`schematron::validate(xml)` evaluates the fixed [local profile](schemas/dcc-3.4.0-rc.4.sch)
+offline. The 98 rule definitions supply messages, roles and code lists.
+Native Rust predicates produce findings with namespace-qualified paths.
+Use `Document::validate_schematron()` for the original XML of a parsed
+certificate. Check XSD validity, signature trust and the decision separately.
+An inconclusive covariance check produces a warning. A resource limit
+returns an error. This API supports the bundled profile only.
+
+```rust
+use vanaheimr_dcc::{decision::{Bounds, DecisionRule, Guard, Mode, Status}, parse_decimal as d, Result};
+
+fn example() -> Result<()> {
+    let bounds = Bounds::new(Some(&d("-1")?), Some(&d("1")?))?;
+    let rule = DecisionRule::new(Mode::NonBinary, r"\volt", bounds, Guard::Expanded(d("0.5")?))?;
+    assert_eq!(rule.decide(&d("0.8")?, r"\volt", Some(&d("0.4")?))?, Status::ConditionalPass);
+    Ok(())
+}
+# example().unwrap();
+```
+
+`DecisionRule::statement` builds a scalar or ordered list statement for
+identified real quantities. `JointRule::statement` gives one binary result
+for an entire box or ellipsoid, including singular shapes. Both use the
+GUM input grid of up to 28 fractional digits. Expanded guards retain exact
+products. Recompute from the agreed rule and independently selected
+quantities, then use `decision::matches_statement` to check the convention,
+ordered references, status values and list shape. The conventions
+`DCC-Decision/1` and `DCC-Joint/1` belong to the interoperability profile.
+Monte Carlo probability and risk estimation are outside this API.
+
 ## Validate and edit a complete certificate
 
 Use `schema::validate(xml)` for XSD validation alone. `Document::parse`
@@ -172,6 +204,62 @@ the deterministic encoding against the original bytes. Use
 certificates. XMLDSig blocks travel as opaque XML. Encoding rejects changes
 to signed XML. Verification, trust decisions and COSE envelopes are separate.
 
+## Sign and verify certificates
+
+The `signatures` module supports enveloped XMLDSig and attached
+`COSE_Sign` (tag 98). Import a public key from a trusted source with
+`VerificationKey::from_spki` or pin the public part of a locally generated key.
+
+```rust
+use vanaheimr_dcc::{Document, Result, signatures::{cose, xml, Options, SigningKey, Trust}};
+
+fn exchange(input: &str) -> Result<()> {
+    let signer = SigningKey::generate("ed25519".parse()?)?;
+    let pins = [signer.verification_key().clone()];
+    let options = Options { trust: Trust::Pinned(&pins), ..Default::default() };
+
+    let signed = xml::sign(input, &signer, false)?;
+    let report = xml::verify(&signed, options)?;
+    assert!(report.valid() && report.authenticated);
+
+    let payload = Document::parse(input)?.to_mcbor()?;
+    let signed = cose::sign(&payload, &signer, Default::default())?;
+    let (_, original) = cose::open(&signed, &[], options)?;
+    assert_eq!(original, payload);
+    Ok(())
+}
+```
+
+Verification defaults to an empty pin set. `Trust::Embedded` explicitly
+checks integrity with the supplied document's key. It never authenticates
+the sender. `Report::valid()` combines integrity, family policy and XSD
+validity. Check `authenticated` independently. No metrological assessment
+is implied. `cose::open` releases only authenticated payloads.
+
+XML signing uses exclusive canonicalization without comments, a single
+whole-document reference and either the enveloped transform or a fixed
+XPath Filter 2 subtraction. Pass `true` to `xml::sign` for every signer
+when co-signing. COSE uses the exact protected headers, payload and
+external AAD. Use `cose::append` for another signer. Verify prior signatures
+separately before relying on them. Neither format authenticates an inner
+signature implicitly.
+
+`Algorithm::ALL` lists 59 profiles. They cover ECDSA, EdDSA, RSA, ML-DSA,
+SLH-DSA, their NIST prehash variants and 18 RFC 10073 composites.
+`Policy::Hybrid` requires both a traditional and a post-quantum component.
+The [COSE.RS](https://github.com/Vanaheimr/COSE.RS) dependency provides
+COSE structures, certificate parsing, ECDSA, EdDSA and ML-DSA primitives.
+RustCrypto RSA and the FIPS 204 and 205 crates supply the other primitives.
+DCC.RS binds them to the DCC profile and composite identifiers.
+
+COSE supports protected leaf-first `x5chain` or a signed leaf thumbprint
+(`x5t`) with an unprotected chain. `Trust::Certificates` pins exact leaf DER.
+The caller must validate certificate paths, usage, time and revocation.
+HashML-DSA rejects certificate headers. XML embedded keys use
+`dsig11:DEREncodedKeyValue`. Use a sufficiently large thread stack for
+post-quantum operations, especially in debug builds. The conformance
+adapter uses 32 MiB.
+
 ## Propagate uncertainty
 
 ```rust
@@ -199,13 +287,14 @@ uncertainties independently to 130 fractional places. Inputs are limited to
 
 ## Development
 
-Use stable Rust with Cargo, rustfmt and Clippy. Cargo fetches a pinned
-MetrologicalCBOR.RS Git revision on the first build.
+Use stable Rust with Cargo, rustfmt and Clippy. The lockfile records the
+COSE.RS and MetrologicalCBOR.RS Git revisions. The direct CBOR dependency
+shares its source with COSE.RS so both use the same CBOR value type.
 
 CI uses the committed lockfile. Nightly runs at 03:29 UTC and can also be
 started manually. It tests the minimum Rust version declared in `Cargo.toml`
 with locked dependencies on Linux. On Linux and Windows it also tests stable
-Rust against MetrologicalCBOR.RS `master` and the latest compatible registry
+Rust against COSE.RS and MetrologicalCBOR.RS `master` and the latest compatible registry
 dependencies. Those jobs run debug and release tests and check the API docs.
 Dependency changes stay in the temporary workflow checkout.
 
@@ -216,8 +305,8 @@ cargo test --release --locked
 ```
 
 The [conformance suite](https://github.com/Vanaheimr/DCCConformanceTests)
-compares XML, binary measurements and GUM results with independent references.
-XMLDSig and COSE verification, Monte Carlo propagation and
+compares XML, binary measurements, signatures and GUM results with independent references.
+Monte Carlo propagation and
 conformity decisions remain future work.
 
 The Rust implementation is licensed under Apache-2.0. The unmodified PTB

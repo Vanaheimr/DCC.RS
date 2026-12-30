@@ -1,2 +1,3 @@
 schemas/*.xsd text eol=lf
+schemas/*.sch text eol=lf
 schemas/COPYING.LESSER text eol=lf

@@ -39,11 +39,11 @@ pub struct DccGum {
     matrix: Matrix,
 }
 
-fn grid() -> BigInt {
+pub(crate) fn grid() -> BigInt {
     BigInt::from(10).pow(28)
 }
 
-fn lift(x: &Decimal) -> Result<BigInt> {
+pub(crate) fn lift(x: &Decimal) -> Result<BigInt> {
     let digits = x.coefficient().to_string();
     if digits.trim_start_matches('-').len() > 29 || !(-28..=0).contains(&x.exponent()) {
         return Err(Error::Limit("GUM precision"));
@@ -100,7 +100,7 @@ fn rows(input: &[Vec<Decimal>], width: usize) -> Result<Matrix> {
 
 // Fraction-free symmetric elimination. A zero pivot in a PSD matrix must
 // have a zero residual row. Skipping it permits singular covariances.
-fn validate(matrix: &Matrix) -> Result<()> {
+pub(crate) fn validate(matrix: &Matrix) -> Result<()> {
     let n = matrix.len();
     let mut residual = matrix.clone();
     let mut previous = BigInt::one();
