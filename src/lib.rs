@@ -12,7 +12,7 @@ pub mod schema;
 
 pub use certificate::{DigitalCalibrationCertificate, Limits, SCHEMA_VERSION};
 pub use metrological_cbor::{Decimal, Distribution, Measurement, Uncertainty};
-pub use model::{Certificate, Document};
+pub use model::{mcbor, Certificate, Document};
 pub use reading::Real;
 
 /// Parse finite decimal text including a leading decimal point, without a float conversion.

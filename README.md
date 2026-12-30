@@ -6,7 +6,7 @@
 A native Rust port of selected [DCC.NET](https://github.com/Vanaheimr/DCC.NET)
 and [DCC.TS](https://github.com/Vanaheimr/DCC.TS) features for PTB **DCC 3.4.0-rc.4**
 and **D-SI 2.3.0**. Validate certificates offline, read and write all four
-DCC rings, exchange standalone binary measurements and propagate correlated
+DCC rings, exchange complete mCBOR-DCC payloads and propagate correlated
 inputs with first-order GUM.
 
 ## Validate and edit a complete certificate
@@ -41,8 +41,9 @@ Drafts can be incomplete. Serialization checks the complete result against
 the XSD, including choices, IDs and attachment encoding. The
 [canonical DCC-XML profile](https://github.com/Vanaheimr/DCCConformanceTests/blob/master/docs/MCBOR-DCC.md#5-canonical-dcc-xml-profile--xmldsig-transport)
 orders administrative fields and preserves signature blocks verbatim.
-`Document::as_xml()` returns the exact input. If canonicalization would
-change signed XML, `to_canonical_xml()` returns an error. Signed documents
+`Document::as_xml()` returns the exact input. The canonical writer accepts
+the .NET declaration with lowercase `utf-8` and emits `UTF-8`. Any other
+change to signed XML makes `to_canonical_xml()` fail. Signed documents
 cannot be edited through `into_unsigned()`. XSD checks only the signature
 structure. It establishes neither cryptographic validity nor trust.
 
@@ -124,7 +125,7 @@ fn update(xml: &str) -> vanaheimr_dcc::Result<String> {
 
 - The scalar parser borrows the input. `as_xml()` returns it unchanged. The typed
   view follows result data through nested lists to `dcc:quantity/si:real`.
-  It supports a single named unit with an optional prefix and optional
+  It supports named units, reversible products and rational powers with optional
   standard or expanded univariate uncertainty. Unsupported result payloads
   return errors. Other sections remain in the original XML.
 - `with_reading` replaces one real subtree in an unsigned document. A detected
@@ -140,6 +141,35 @@ fn update(xml: &str) -> vanaheimr_dcc::Result<String> {
   `to_dcc_mcbor()` uses the mCBOR-DCC real map with text such as `"-0.00"`
   (0–28 decimal places). The tag-only `to_mcbor()` rejects such readings
   because an integer coefficient cannot carry the sign.
+
+## Exchange mCBOR-DCC v1
+
+```rust
+use vanaheimr_dcc::{mcbor::McborDocument, Document, Result};
+
+fn exchange(xml: &str) -> Result<Vec<u8>> {
+    let original = Document::parse(xml)?;
+    let bytes = original.to_mcbor()?;
+    let restored = McborDocument::from_mcbor(&bytes)?;
+    assert_eq!(restored.to_mcbor()?, bytes);
+    Ok(bytes)
+}
+```
+
+The [binary profile](https://github.com/Vanaheimr/DCCConformanceTests/blob/master/docs/MCBOR-DCC.md)
+uses self-described CBOR (tag 55799). The typed model maps all four rings,
+including ordered choices, extension nodes, D-SI columns and attachments.
+MetrologicalCBOR.RS handles deterministic CBOR and measurement tag 44252.
+An extended map preserves metadata, scientific scale and negative zero when
+the measurement tag alone cannot represent them.
+
+`McborDocument::parse_auto` accepts UTF-8 XML or a complete payload.
+`from_mcbor_with_options` applies CBOR limits, XML bounds and a signature
+count limit. Decoding validates the reconstructed XML offline and checks
+the deterministic encoding against the original bytes. Use
+`Certificate::from_mcbor` and `Certificate::to_mcbor` for editable unsigned
+certificates. XMLDSig blocks travel as opaque XML. Encoding rejects changes
+to signed XML. Verification, trust decisions and COSE envelopes are separate.
 
 ## Propagate uncertainty
 
@@ -186,7 +216,7 @@ cargo test --release --locked
 
 The [conformance suite](https://github.com/Vanaheimr/DCCConformanceTests)
 compares XML, binary measurements and GUM results with independent references.
-Whole-document mCBOR-DCC, XMLDSig and COSE verification, Monte Carlo propagation and
+XMLDSig and COSE verification, Monte Carlo propagation and
 conformity decisions remain future work.
 
 The Rust implementation is licensed under Apache-2.0. The unmodified PTB

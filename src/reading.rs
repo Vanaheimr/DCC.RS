@@ -1,6 +1,7 @@
 use crate::{parse_decimal, Decimal, Error, Measurement, Result};
 use metrological_cbor::{Distribution, NamedUnit, Prefix, Uncertainty, Unit, UnitExpr};
 use roxmltree::Node;
+mod units;
 
 pub(crate) const SI: &str = "https://ptb.de/si";
 
@@ -199,9 +200,9 @@ pub struct Real {
 }
 
 impl Real {
-    /// Construct a finite reading with a single named unit and optional prefix.
+    /// Construct a finite reading with a named unit or a lossless D-SI product.
     pub fn new(value: &str, unit: &str, uncertainty: Option<Uncertainty>) -> Result<Self> {
-        let (base, prefix) = parse_unit(unit)?;
+        let (base, prefix) = units::parse(unit)?;
         let reading = Measurement::new(parse_decimal(value)?, base, prefix, uncertainty)?;
         Self::checked(value.to_owned(), unit.to_owned(), reading)
     }
@@ -283,24 +284,7 @@ impl Real {
         if m.to_cbor()? != bytes {
             return Err(Error::Invalid("noncanonical tag 44252"));
         }
-        let UnitExpr::Named(NamedUnit::Standard(base)) = m.unit() else {
-            return Err(Error::Unsupported("compound or private unit"));
-        };
-        let name = UNITS
-            .iter()
-            .find(|x| x.1 == *base)
-            .ok_or(Error::Unsupported("unit"))?
-            .0;
-        let unit = if m.prefix() == Prefix::None {
-            format!("\\{name}")
-        } else {
-            let prefix = PREFIXES
-                .iter()
-                .find(|x| x.1 == m.prefix())
-                .ok_or(Error::Unsupported("prefix"))?
-                .0;
-            format!("\\{prefix}\\{name}")
-        };
+        let unit = units::format(m.unit(), m.prefix())?;
         Self::checked(m.value().to_string(), unit, m)
     }
 

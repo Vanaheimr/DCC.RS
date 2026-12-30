@@ -66,6 +66,8 @@ fn element<'a>(n: Decl<'a>) -> (&'static str, &'a str, String) {
 
 #[derive(Default)]
 struct Record {
+    binary: String,
+    alternatives: String,
     fields: String,
     read: String,
     attrs: String,
@@ -82,11 +84,14 @@ impl Record {
     // A vector per alternative would lose the order of e.g. text/list/text.
     fn ordered(&mut self, group: Decl<'_>, owner: &str) {
         let ty = format!("{owner}Entry");
+        self.binary += "entries: \"entries\",";
+        self.alternatives += &format!("ordered!({ty} {{");
         let (mut variants, mut read, mut write) = (String::new(), String::new(), String::new());
         for item in children(group) {
             assert_eq!(item.tag_name().name(), "element");
             let (ns, name, inner) = element(item);
             let variant = name.to_upper_camel_case();
+            self.alternatives += &format!("{variant}: {name:?},");
             variants += &format!("/// `{ns}:{name}`.\n{variant}(Box<{inner}>),\n");
             read += &format!(
                 "(Some({}),{name:?}) => Some({ty}::{variant}(Box::new(Xml::read(c)?))),\n",
@@ -94,6 +99,7 @@ impl Record {
             );
             write += &format!("{ty}::{variant}(value) => value.write(w, \"{ns}:{name}\")?,\n");
         }
+        self.alternatives += "});\n";
         self.enums+=&format!("/// Ordered children of [{owner}].\n#[derive(Debug,Clone,PartialEq,Eq)] pub enum {ty} {{ {variants} }}\n");
         self.add("entries",&format!("Vec<{ty}>"),&format!("{{let mut entries=Vec::new();for c in n.children().filter(Node::is_element) {{
             if let Some(value) = match (c.tag_name().namespace(),c.tag_name().name()) {{ {read} _=>None }} {{entries.push(value);}}
@@ -107,6 +113,7 @@ impl Record {
             let optional = optional || n.attribute("minOccurs") == Some("0");
             match n.tag_name().name() {
                 "simpleContent" => {
+                    self.binary += "value: \"value\",";
                     self.add("value", "String", "text(n)", "Lexical value.");
                     self.write += "w.text(&self.value)?;\n";
                     self.expand(n, owner, optional);
@@ -126,6 +133,7 @@ impl Record {
                 "attribute" => {
                     let name = n.attribute("name").unwrap();
                     let f = field(name);
+                    self.binary += &format!("{f}: {name:?},");
                     if n.attribute("use") == Some("required") {
                         self.add(
                             &f,
@@ -148,6 +156,7 @@ impl Record {
                     }
                 }
                 "any" => {
+                    self.binary += "extensions: \"extensions\",";
                     self.add("extensions","Vec<Extension>","n.children().filter(Node::is_element).map(Extension::read).collect::<Result<_>>()?","Wildcard XML in document order.");
                     self.write +=
                         "for fragment in &self.extensions { w.raw(fragment.as_xml())?; }\n";
@@ -157,6 +166,7 @@ impl Record {
                 "element" => {
                     let (ns, name, ty) = element(n);
                     let f = field(name);
+                    self.binary += &format!("{f}: {name:?},");
                     let doc = format!("XML element `{ns}:{name}`.");
                     let nodes = format!(
                         "n.children().{}(|c| c.has_tag_name(({}, {name:?})))",
@@ -202,6 +212,7 @@ fn main() {
     println!("cargo:rerun-if-changed=schemas/dcc.xsd");
     let schema = Document::parse(include_str!("schemas/dcc.xsd")).unwrap();
     let mut output = String::new();
+    let mut bindings = String::new();
     for node in schema
         .descendants()
         .filter(|e| e.tag_name().name() == "complexType")
@@ -209,6 +220,7 @@ fn main() {
         let name = record_name(node);
         let mut r = Record::default();
         if name == "Certificate" {
+            r.binary += "schema_location: \"schemaLocation\",";
             r.add(
                 "schema_location",
                 "Option<String>",
@@ -219,12 +231,15 @@ fn main() {
         }
         r.expand(node, &name, false);
         let Record {
+            binary,
+            alternatives,
             fields,
             read,
             attrs,
             write,
             enums,
         } = r;
+        bindings += &format!("{alternatives}record!({name} {{ {binary} }});\n");
         output+=&format!("{enums}/// DCC `{}`.\n#[derive(Debug,Clone,Default,PartialEq,Eq)] pub struct {name} {{\n{fields}}}
             impl Xml for {name} {{
                 fn read(n:Node<'_, '_>)->Result<Self>{{Ok(Self{{{read}}})}}
@@ -237,6 +252,11 @@ fn main() {
                 }}
             }}\n",node.attribute("name").unwrap_or(&name));
     }
+    fs::write(
+        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("binary.rs"),
+        bindings,
+    )
+    .unwrap();
     fs::write(
         PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("model.rs"),
         output,

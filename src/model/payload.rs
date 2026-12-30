@@ -1,6 +1,6 @@
 use super::{
     wire::{text, Writer, Xml},
-    DCC, SI, XSI,
+    DCC, SI,
 };
 use crate::{certificate::document, dsi::Quantity, Error, Limits, Result};
 use roxmltree::Node;
@@ -8,7 +8,7 @@ use roxmltree::Node;
 /// One wildcard element from a comment, custom XML block or MathML formula.
 /// All element and attribute names keep their original namespace bindings.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Extension(String);
+pub struct Extension(pub(super) String);
 
 impl Extension {
     /// Import one standalone element without a DTD.
@@ -23,6 +23,45 @@ impl Extension {
         let mut w = Writer::new(Limits::default(), &[]);
         extension(n, &mut w, true)?;
         Ok(Self(w.finish()))
+    }
+}
+
+// roxmltree coalesces adjacent text and CDATA into one logical node.
+// The mCBOR XML AST retains their boundaries, including empty CDATA.
+pub(super) fn segments(
+    n: Node<'_, '_>,
+    mut emit: impl FnMut(bool, &str) -> Result<()>,
+) -> Result<()> {
+    let source = n.document().input_text();
+    let end = if let Some(next) = n.next_sibling() {
+        next.range().start
+    } else {
+        let parent = n
+            .parent_element()
+            .ok_or(Error::Invalid("XML text parent"))?
+            .range();
+        parent.start
+            + source[parent]
+                .rfind("</")
+                .ok_or(Error::Invalid("XML end tag"))?
+    };
+    let mut raw = &source[n.range().start..end];
+    if !raw.contains("<![CDATA[") {
+        return emit(false, n.text().unwrap_or_default());
+    }
+    loop {
+        let (plain, tail) = raw
+            .split_once("<![CDATA[")
+            .map_or((raw, None), |(a, b)| (a, Some(b)));
+        if !plain.is_empty() {
+            let fragment = format!("<t>{plain}</t>");
+            let doc = document(&fragment, Limits::default())?;
+            emit(false, doc.root_element().text().unwrap_or_default())?;
+        }
+        let Some(tail) = tail else { return Ok(()) };
+        let (data, rest) = tail.split_once("]]>").ok_or(Error::Invalid("CDATA"))?;
+        emit(true, &data.replace("\r\n", "\n").replace('\r', "\n"))?;
+        raw = rest;
     }
 }
 
@@ -41,7 +80,17 @@ fn extension(n: Node<'_, '_>, w: &mut Writer, root: bool) -> Result<()> {
             if matches!((prefix, uri), (Some("dcc"), DCC) | (Some("si"), SI)) {
                 continue;
             }
-            if (prefix, uri) == (Some("xsi"), XSI) && !source[n.range()].contains("xsi:") {
+            // A standalone extension needs the bindings it actually inherits,
+            // not unrelated namespace declarations from the certificate.
+            if parent.is_some_and(|p| p.lookup_namespace_uri(prefix) == Some(uri))
+                && !match prefix {
+                    Some(p) => source[n.range()].contains(&format!("{p}:")),
+                    None => n.descendants().filter(Node::is_element).any(|e| {
+                        e.tag_name().namespace() == Some(uri)
+                            && source[e.range()][1..].starts_with(e.tag_name().name())
+                    }),
+                }
+            {
                 continue;
             }
         } else if parent.is_some_and(|p| p.lookup_namespace_uri(prefix) == Some(uri)) {
@@ -73,9 +122,15 @@ fn extension(n: Node<'_, '_>, w: &mut Writer, root: bool) -> Result<()> {
         if child.is_element() {
             extension(child, w, false)?;
         } else if child.is_text() {
-            if preserve {
-                w.text(child.text().unwrap_or_default())?;
-            }
+            segments(child, |cdata, value| {
+                if cdata {
+                    w.raw(&format!("<![CDATA[{value}]]>"))
+                } else if preserve {
+                    w.text(value)
+                } else {
+                    Ok(())
+                }
+            })?;
         } else {
             w.raw(&source[child.range()])?;
         }
@@ -87,15 +142,18 @@ fn extension(n: Node<'_, '_>, w: &mut Writer, root: bool) -> Result<()> {
 /// XSD-valid lengths or numeric ranges preclude a metrological projection.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SiContent {
-    name: String,
-    children: Vec<Column>,
+    pub(super) name: String,
+    pub(super) children: Vec<Column>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Column {
-    name: String,
-    value: String,
-    children: Vec<Column>,
+pub(super) struct Column {
+    // XML spells both the named area/volume units and their product forms
+    // identically. Retain the received choice on the reading's value.
+    pub(super) product_unit: bool,
+    pub(super) name: String,
+    pub(super) value: String,
+    pub(super) children: Vec<Column>,
 }
 
 impl SiContent {
@@ -182,6 +240,7 @@ fn columns(n: Node<'_, '_>) -> Vec<Column> {
     n.children()
         .filter(Node::is_element)
         .map(|child| Column {
+            product_unit: false,
             name: child.tag_name().name().into(),
             value: text(child),
             children: columns(child),
@@ -217,6 +276,11 @@ impl Column {
     }
 
     fn write_values(&self, w: &mut Writer, rows: usize) -> Result<()> {
+        if self.name == "value" {
+            if let Ok(value) = super::mcbor::canonical_number(&self.value) {
+                return w.text(&value);
+            }
+        }
         if rows > 1 {
             let expand = matches!(
                 self.name.as_str(),

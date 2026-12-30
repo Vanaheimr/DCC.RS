@@ -8,6 +8,7 @@
 use crate::{schema, Error, Limits, Result};
 use roxmltree::Node;
 use wire::{text, Writer, Xml};
+pub mod mcbor;
 mod payload;
 mod wire;
 pub use payload::{Extension, SiContent};
@@ -81,11 +82,23 @@ impl<'a> Document<'a> {
         Ok(self.body)
     }
 
+    // XML declarations are outside the signed node set. The .NET XML writer
+    // uses "utf-8". Compare the entire remaining document byte for byte.
+    fn matches_canonical(&self, xml: &str) -> bool {
+        const LOWER: &str = r#"<?xml version="1.0" encoding="utf-8"?>"#;
+        const UPPER: &str = r#"<?xml version="1.0" encoding="UTF-8"?>"#;
+        self.source == xml
+            || self
+                .source
+                .strip_prefix(LOWER)
+                .is_some_and(|body| xml.strip_prefix(UPPER) == Some(body))
+    }
+
     /// Rebuild the canonical DCC wire representation. This is not XMLDSig C14N.
     /// A signed document that would change must be transported via [Self::as_xml].
     pub fn to_canonical_xml(&self) -> Result<String> {
         let xml = self.body.render(self.limits, &self.signatures)?;
-        if self.signed && xml != self.source {
+        if self.signed && !self.matches_canonical(&xml) {
             return Err(Error::Unsupported("non-canonical signed XML"));
         }
         Ok(xml)
