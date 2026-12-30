@@ -24,3 +24,8 @@ jobs:
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
       - run: cargo +stable test --release --locked
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - run: node scripts/build-wasm.mjs --install
+      - run: node scripts/test-wasm.mjs

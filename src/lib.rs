@@ -12,6 +12,8 @@ mod reading_cbor;
 pub mod schema;
 pub mod schematron;
 pub mod signatures;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+mod wasm;
 
 pub use certificate::{DigitalCalibrationCertificate, Limits, SCHEMA_VERSION};
 pub use metrological_cbor::{Decimal, Distribution, Measurement, Uncertainty};

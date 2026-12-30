@@ -10,6 +10,38 @@ and **D-SI 2.3.0**. Validate certificates offline, read and write all four
 DCC rings, exchange complete mCBOR-DCC payloads and propagate correlated
 inputs with first-order GUM.
 
+## WebAssembly
+
+Build the browser module with Node.js 26, stable Rust, rustup, curl and tar.
+The installer adds `wasm32-unknown-unknown` and verifies wasm-bindgen 0.2.131
+against pinned SHA-256 digests on x64 Linux and Windows. On other platforms
+provide that CLI on PATH or set `WASM_BINDGEN` to its absolute path.
+
+```sh
+node scripts/build-wasm.mjs --install
+node scripts/test-wasm.mjs
+```
+
+Serve `target/browser/` over HTTP with `application/wasm` for the binary.
+The generated TypeScript declarations describe the browser API.
+
+```js
+import init, * as dcc from './dcc.js';
+await init();
+dcc.validateXml(xml);
+const semantic = JSON.parse(dcc.validateSchematron(xml));
+const canonical = dcc.decodeMcbor(dcc.encodeMcbor(xml));
+```
+
+Verify signatures on the original input. `verifyXml` and `verifyCose` use
+embedded keys and return JSON with separate integrity and trust results.
+`previewCose` provides an unauthenticated preview after integrity checks.
+Supply an independent DER SPKI to `new dcc.TrustedKey(algorithm, spki)`
+for authenticated verification and `openCose`. Use `new dcc.Signer(algorithm)`
+for ephemeral keys on a secure origin with browser randomness. Release both
+handles with `.free()` in a finally block. The browser surface currently covers
+validation, document codecs and signatures. GUM and decision APIs remain native.
+
 ## Check semantics and issue decisions
 
 `schematron::validate(xml)` evaluates the fixed [local profile](schemas/dcc-3.4.0-rc.4.sch)
@@ -306,8 +338,7 @@ cargo test --release --locked
 
 The [conformance suite](https://github.com/Vanaheimr/DCCConformanceTests)
 compares XML, binary measurements, signatures and GUM results with independent references.
-Monte Carlo propagation and
-conformity decisions remain future work.
+Monte Carlo propagation and process risk estimation remain future work.
 
 The Rust implementation is licensed under Apache-2.0. The unmodified PTB
 DCC and D-SI schemas retain their [LGPL v3](schemas/COPYING.LESSER) notices.

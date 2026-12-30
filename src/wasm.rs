@@ -1,0 +1,194 @@
+//! Browser bindings for the pinned DCC profile.
+use crate::{
+    mcbor::McborDocument,
+    schema, schematron,
+    signatures::{cose, xml, Algorithm, Options, Report, SigningKey, Trust, VerificationKey},
+    Document,
+};
+use serde_json::json;
+use wasm_bindgen::prelude::*;
+
+fn error(e: crate::Error) -> JsError {
+    JsError::new(&e.to_string())
+}
+
+/// Count direct XMLDSig blocks after bounded XML parsing, independently of XSD.
+#[wasm_bindgen(js_name = xmlSignatureCount)]
+pub fn xml_signature_count(source: &str) -> Result<usize, JsError> {
+    let doc = crate::certificate::document(source, crate::Limits::default()).map_err(error)?;
+    Ok(doc
+        .root_element()
+        .children()
+        .filter(|n| n.has_tag_name(("http://www.w3.org/2000/09/xmldsig#", "Signature")))
+        .count())
+}
+
+#[wasm_bindgen(js_name = validateXml)]
+pub fn validate_xml(source: &str) -> Result<(), JsError> {
+    schema::validate(source).map_err(error)
+}
+
+#[wasm_bindgen(js_name = validateSchematron)]
+pub fn validate_schematron(source: &str) -> Result<String, JsError> {
+    let report = schematron::validate(source).map_err(error)?;
+    let findings: Vec<_> = report
+        .findings
+        .iter()
+        .map(|f| {
+            json!({
+                "id":f.id,"role":f.role.as_str(),"location":f.location,"message":f.message
+            })
+        })
+        .collect();
+    Ok(json!({"isValid":report.is_valid(),"findings":findings}).to_string())
+}
+
+#[wasm_bindgen(js_name = canonicalXml)]
+pub fn canonical_xml(source: &str) -> Result<String, JsError> {
+    Document::parse(source)
+        .and_then(|d| d.to_canonical_xml())
+        .map_err(error)
+}
+
+#[wasm_bindgen(js_name = encodeMcbor)]
+pub fn encode_mcbor(source: &str) -> Result<Vec<u8>, JsError> {
+    Document::parse(source)
+        .and_then(|d| d.to_mcbor())
+        .map_err(error)
+}
+
+#[wasm_bindgen(js_name = decodeMcbor)]
+pub fn decode_mcbor(bytes: &[u8]) -> Result<String, JsError> {
+    McborDocument::from_mcbor(bytes)
+        .and_then(|d| d.to_canonical_xml())
+        .map_err(error)
+}
+
+fn report(r: Report) -> String {
+    let algorithms: Vec<_> = r.signatures.iter().map(|s| s.algorithm.name()).collect();
+    json!({"valid":r.valid(),"integrity":r.integrity,"authenticated":r.authenticated,
+        "schemaValid":r.schema_valid,"algorithms":algorithms})
+    .to_string()
+}
+
+/// Verify original XML bytes using embedded public keys for integrity only.
+#[wasm_bindgen(js_name = verifyXml)]
+pub fn verify_xml(source: &str) -> Result<String, JsError> {
+    xml::verify(
+        source,
+        Options {
+            trust: Trust::Embedded,
+            ..Default::default()
+        },
+    )
+    .map(report)
+    .map_err(error)
+}
+/// Verify the original COSE_Sign envelope and external authenticated data.
+#[wasm_bindgen(js_name = verifyCose)]
+pub fn verify_cose(bytes: &[u8], aad: &[u8]) -> Result<String, JsError> {
+    cose::verify(
+        bytes,
+        aad,
+        Options {
+            trust: Trust::Embedded,
+            ..Default::default()
+        },
+    )
+    .map(report)
+    .map_err(error)
+}
+/// Preview XML after checking integrity. The embedded key does not establish trust.
+#[wasm_bindgen(js_name = previewCose)]
+pub fn preview_cose(bytes: &[u8], aad: &[u8]) -> Result<String, JsError> {
+    let (r, payload) = cose::verify_inner(
+        bytes,
+        aad,
+        Options {
+            trust: Trust::Embedded,
+            ..Default::default()
+        },
+    )
+    .map_err(error)?;
+    if !r.valid() {
+        return Err(JsError::new("Invalid COSE signature or payload"));
+    }
+    decode_mcbor(&payload)
+}
+
+/// Public key supplied independently of the untrusted document.
+#[wasm_bindgen]
+pub struct TrustedKey(VerificationKey);
+#[wasm_bindgen]
+impl TrustedKey {
+    #[wasm_bindgen(constructor)]
+    pub fn new(algorithm: &str, spki: &[u8]) -> Result<TrustedKey, JsError> {
+        VerificationKey::from_spki(algorithm.parse().map_err(error)?, spki)
+            .map(Self)
+            .map_err(error)
+    }
+    /// Return the exact authenticated payload after checking this pin.
+    #[wasm_bindgen(js_name = openCose)]
+    pub fn open_cose(&self, bytes: &[u8], aad: &[u8]) -> Result<Vec<u8>, JsError> {
+        cose::open(bytes, aad, self.options())
+            .map(|(_, payload)| payload)
+            .map_err(error)
+    }
+    #[wasm_bindgen(js_name = verifyXml)]
+    pub fn verify_xml(&self, source: &str) -> Result<String, JsError> {
+        xml::verify(source, self.options())
+            .map(report)
+            .map_err(error)
+    }
+    #[wasm_bindgen(js_name = verifyCose)]
+    pub fn verify_cose(&self, bytes: &[u8], aad: &[u8]) -> Result<String, JsError> {
+        cose::verify(bytes, aad, self.options())
+            .map(report)
+            .map_err(error)
+    }
+}
+impl TrustedKey {
+    fn options(&self) -> Options<'_> {
+        Options {
+            trust: Trust::Pinned(std::slice::from_ref(&self.0)),
+            ..Default::default()
+        }
+    }
+}
+
+/// Ephemeral signing key. JS callers can export only the public SPKI.
+#[wasm_bindgen]
+pub struct Signer(SigningKey);
+#[wasm_bindgen]
+impl Signer {
+    #[wasm_bindgen(constructor)]
+    pub fn new(algorithm: &str) -> Result<Signer, JsError> {
+        SigningKey::generate(algorithm.parse::<Algorithm>().map_err(error)?)
+            .map(Self)
+            .map_err(error)
+    }
+    pub fn spki(&self) -> Vec<u8> {
+        self.0.verification_key().spki().to_vec()
+    }
+    #[wasm_bindgen(js_name = signXml)]
+    pub fn sign_xml(&self, source: &str) -> Result<String, JsError> {
+        xml::sign(source, &self.0, false).map_err(error)
+    }
+    #[wasm_bindgen(js_name = signCose)]
+    pub fn sign_cose(&self, payload: &[u8], aad: &[u8]) -> Result<Vec<u8>, JsError> {
+        cose::sign(
+            payload,
+            &self.0,
+            cose::SignOptions {
+                aad,
+                ..Default::default()
+            },
+        )
+        .map_err(error)
+    }
+}
+
+#[wasm_bindgen(js_name = schemaVersion)]
+pub fn schema_version() -> String {
+    crate::SCHEMA_VERSION.to_owned()
+}

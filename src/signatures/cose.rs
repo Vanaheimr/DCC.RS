@@ -263,7 +263,11 @@ pub fn open(bytes: &[u8], aad: &[u8], options: Options<'_>) -> Result<(Report, V
     Ok((report, payload))
 }
 
-fn verify_inner(bytes: &[u8], aad: &[u8], options: Options<'_>) -> Result<(Report, Vec<u8>)> {
+pub(crate) fn verify_inner(
+    bytes: &[u8],
+    aad: &[u8],
+    options: Options<'_>,
+) -> Result<(Report, Vec<u8>)> {
     let object = parse(bytes, options.limits)?;
     let payload = object.payload.as_deref().ok_or(BAD)?;
     let mut checks = Checks::new(options);
