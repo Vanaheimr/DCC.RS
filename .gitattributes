@@ -1,0 +1,2 @@
+schemas/*.xsd text eol=lf
+schemas/COPYING.LESSER text eol=lf

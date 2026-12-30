@@ -1,0 +1,32 @@
+<digitalCalibrationCertificate xmlns="https://ptb.de/dcc" xmlns:s="https://ptb.de/si"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:lab="urn:lab"
+    xsi:schemaLocation="https://ptb.de/dcc https://example.invalid/ignore.xsd" schemaVersion="3.4.0-rc.4">
+  <reportTitle><content lang="de">Prüfung</content><content lang="en">Calibration</content></reportTitle>
+  <administrativeData>
+    <customer><name><content>Customer</content></name><location><city>A</city><street>B</street><city>C</city></location></customer>
+    <dccSoftware><software><name><content>DCC.RS</content></name><release>1</release></software></dccSoftware>
+    <coreData>
+      <countryCodeISO3166_1>DE</countryCodeISO3166_1>
+      <usedLangCodeISO639_1>en</usedLangCodeISO639_1>
+      <mandatoryLangCodeISO639_1>en</mandatoryLangCodeISO639_1>
+      <uniqueIdentifier>R&amp;D<!-- split -->-1</uniqueIdentifier>
+      <beginPerformanceDate>2024-02-29</beginPerformanceDate>
+      <endPerformanceDate>2024-03-01</endPerformanceDate>
+      <performanceLocation>laboratory</performanceLocation>
+    </coreData>
+    <items><item id="meter"><name><content>Voltmeter</content></name>
+      <identifications><identification><issuer>manufacturer</issuer><value>42</value></identification></identifications>
+    </item></items>
+    <calibrationLaboratory><contact><name><content>Laboratory</content></name><location><city>Berlin</city></location></contact></calibrationLaboratory>
+    <respPersons><respPerson><person><name><content>Engineer</content></name></person></respPerson></respPersons>
+  </administrativeData>
+  <measurementResults><measurementResult><name><content>Voltage</content></name>
+    <results><result><name><content>DC</content></name><data>
+      <text><content>Before</content></text>
+      <quantity refId="meter"><s:real><s:value>-0.000</s:value><s:unit>\volt</s:unit></s:real></quantity>
+      <text><content>After</content></text>
+    </data></result></results>
+  </measurementResult></measurementResults>
+  <comment><lab:trace lab:series="a&amp;b">left<lab:point/>right</lab:trace></comment>
+  <document><fileName>report.txt</fileName><mimeType>text/plain</mimeType><dataBase64>QUJD</dataBase64></document>
+</digitalCalibrationCertificate>

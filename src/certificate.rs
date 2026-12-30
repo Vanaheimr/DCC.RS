@@ -82,7 +82,7 @@ pub(crate) fn document(xml: &str, limits: Limits) -> Result<Document<'_>> {
 }
 
 impl<'a> DigitalCalibrationCertificate<'a> {
-    /// Parse the supported DCC profile offline. Use the PTB XSD separately for schema validity.
+    /// Parse the scalar profile offline. Use [crate::model::Document] for the XSD-validated envelope.
     pub fn parse(xml: &'a str) -> Result<Self> {
         Self::parse_with_limits(xml, Limits::default())
     }

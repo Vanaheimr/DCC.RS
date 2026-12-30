@@ -5,8 +5,46 @@
 
 A native Rust port of selected [DCC.NET](https://github.com/Vanaheimr/DCC.NET)
 and [DCC.TS](https://github.com/Vanaheimr/DCC.TS) features for PTB **DCC 3.4.0-rc.4**
-and **D-SI 2.3.0**. Read and write typed D-SI result quantities, exchange
-standalone binary measurements and propagate correlated inputs with first-order GUM.
+and **D-SI 2.3.0**. Validate certificates offline, read and write all four
+DCC rings, exchange standalone binary measurements and propagate correlated
+inputs with first-order GUM.
+
+## Validate and edit a complete certificate
+
+Use `schema::validate(xml)` for XSD validation alone. `Document::parse`
+also builds the typed certificate. The embedded DCC, D-SI and XMLDSig
+schemas are compiled once per thread. Instance schema hints never trigger
+network or filesystem access. XML byte, node and depth limits apply before
+validation. Schema errors include the instance path when available.
+
+```rust
+use vanaheimr_dcc::{Document, Result};
+
+fn update_identifier(xml: &str, id: &str) -> Result<String> {
+    let doc = Document::parse(xml)?;
+    let mut body = doc.into_unsigned()?;
+    body.administrative_data.core_data.unique_identifier = id.to_owned();
+    body.to_canonical_xml()
+}
+```
+
+`Certificate::new` takes the two required rings. The [build script](build.rs)
+derives 67 owned record types from [dcc.xsd](schemas/dcc.xsd). Named fields
+cover the report title, administrative data, results, comment and attachment.
+Repeated mixed choices such as `model::DataEntry` retain their order.
+Simple values use lexical strings to preserve scale, leading zeros and dates.
+Use `SiContent::quantity()` for typed D-SI access and `SiContent::from_quantity`
+to replace a field. A schema-valid list can still have inconsistent columns.
+The point projection applies its own limits and metrological checks.
+
+Drafts can be incomplete. Serialization checks the complete result against
+the XSD, including choices, IDs and attachment encoding. The
+[canonical DCC-XML profile](https://github.com/Vanaheimr/DCCConformanceTests/blob/master/docs/MCBOR-DCC.md#5-canonical-dcc-xml-profile--xmldsig-transport)
+orders administrative fields and preserves signature blocks verbatim.
+`Document::as_xml()` returns the exact input. If canonicalization would
+change signed XML, `to_canonical_xml()` returns an error. Signed documents
+cannot be edited through `into_unsigned()`. XSD checks only the signature
+structure. It establishes neither cryptographic validity nor trust.
 
 ## D-SI result quantities
 
@@ -66,9 +104,8 @@ fn main() -> vanaheimr_dcc::Result<()> {
 `parse_quantities_with_limits` counts all points in all representations,
 including compact lists. The defaults are 8 MiB XML, 100,000 nodes, depth
 128 and 10,000 points. D-SI numeric tokens are limited to 2,048 bytes and
-the decimal library's mantissa and exponent bounds. Validate the complete
-document separately against the PTB schema. This projection supports D-SI
-result payloads. Other DCC sections remain outside the typed model.
+the decimal library's mantissa and exponent bounds. This lightweight projection
+reads D-SI result payloads. Use `Document::parse` to validate all sections.
 
 ## Read and replace a scalar measurement
 
@@ -92,7 +129,7 @@ fn update(xml: &str) -> vanaheimr_dcc::Result<String> {
   return errors. Other sections remain in the original XML.
 - `with_reading` replaces one real subtree in an unsigned document. A detected
   XMLDSig signature blocks editing. Detection provides no authentication.
-  Validate the input and any modified certificate separately against the PTB XSD.
+  Use `schema::validate` to check the input and modified certificate.
 - `parse_with_limits` bounds XML bytes, nodes, depth and readings. The parser
   works offline. DTD entity declarations are disabled.
 - [MetrologicalCBOR.RS](https://github.com/Vanaheimr/MetrologicalCBOR.RS)
@@ -149,8 +186,10 @@ cargo test --release --locked
 
 The [conformance suite](https://github.com/Vanaheimr/DCCConformanceTests)
 compares XML, binary measurements and GUM results with independent references.
-Full schema validation, a complete DCC document model, whole-document
-mCBOR-DCC, XMLDSig and COSE verification, Monte Carlo propagation and
+Whole-document mCBOR-DCC, XMLDSig and COSE verification, Monte Carlo propagation and
 conformity decisions remain future work.
 
-Licensed under Apache-2.0.
+The Rust implementation is licensed under Apache-2.0. The unmodified PTB
+DCC and D-SI schemas retain their [LGPL v3](schemas/COPYING.LESSER) notices.
+The [PTB XMLDSig schema](schemas/xmldsig-core-schema.xsd) includes its W3C
+license notice.

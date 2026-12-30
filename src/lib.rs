@@ -5,11 +5,14 @@
 mod certificate;
 pub mod dsi;
 pub mod gum;
+pub mod model;
 mod reading;
 mod reading_cbor;
+pub mod schema;
 
 pub use certificate::{DigitalCalibrationCertificate, Limits, SCHEMA_VERSION};
 pub use metrological_cbor::{Decimal, Distribution, Measurement, Uncertainty};
+pub use model::{Certificate, Document};
 pub use reading::Real;
 
 /// Parse finite decimal text including a leading decimal point, without a float conversion.
@@ -36,6 +39,8 @@ pub fn parse_decimal(value: &str) -> Result<Decimal> {
 pub enum Error {
     /// XML syntax, including prohibited DTDs or excessive node counts.
     Xml(roxmltree::Error),
+    /// Schema compilation or validation failed.
+    Schema(String),
     /// Malformed certificate or measurement.
     Invalid(&'static str),
     /// Validity cannot be inferred for an unsupported feature.
@@ -53,6 +58,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Xml(e) => write!(f, "XML: {e}"),
+            Self::Schema(s) => write!(f, "XSD: {s}"),
             Self::Invalid(s) => write!(f, "Invalid {s}"),
             Self::Unsupported(s) => write!(f, "Unsupported {s}"),
             Self::Limit(s) => write!(f, "Limit exceeded: {s}"),
