@@ -1,0 +1,17 @@
+[package]
+name = "vanaheimr-dcc"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+license = "Apache-2.0"
+description = "PTB Digital Calibration Certificates, D-SI readings and GUM uncertainty propagation"
+repository = "https://github.com/Vanaheimr/DCC.RS"
+readme = "README.md"
+keywords = ["dcc", "calibration", "metrology", "xml", "cbor"]
+categories = ["science", "encoding"]
+
+[dependencies]
+metrological-cbor = { git = "https://github.com/Vanaheimr/MetrologicalCBOR.RS.git", rev = "30f9c8f2d34c436fe23982d8a1d0c47493baf1c7" }
+num-bigint = "0.5"
+num-traits = "0.2"
+roxmltree = "0.21"

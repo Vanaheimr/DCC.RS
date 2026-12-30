@@ -1,0 +1,59 @@
+#![doc = include_str!("../README.md")]
+#![forbid(unsafe_code)]
+#![deny(missing_docs)]
+
+mod certificate;
+pub mod gum;
+mod reading;
+
+pub use certificate::{DigitalCalibrationCertificate, Limits, SCHEMA_VERSION};
+pub use metrological_cbor::{Decimal, Distribution, Measurement, Uncertainty};
+pub use reading::Real;
+
+/// Parse finite decimal text including a leading decimal point, without a float conversion.
+pub fn parse_decimal(value: &str) -> Result<Decimal> {
+    let unsigned = value.strip_prefix(['+', '-']).unwrap_or(value);
+    if unsigned.starts_with('.') {
+        let sign = &value[..value.len() - unsigned.len()];
+        return Ok(Decimal::parse(&format!("{sign}0{unsigned}"))?);
+    }
+    Ok(Decimal::parse(value)?)
+}
+
+/// Errors distinguish malformed input from a feature outside the supported profile.
+#[derive(Debug)]
+pub enum Error {
+    /// XML syntax, including prohibited DTDs or excessive node counts.
+    Xml(roxmltree::Error),
+    /// Malformed certificate or measurement.
+    Invalid(&'static str),
+    /// Validity cannot be inferred for an unsupported feature.
+    Unsupported(&'static str),
+    /// Configured or arithmetic resource bound exceeded.
+    Limit(&'static str),
+    /// Exact decimal, measurement or binary encoding error.
+    Metrology(metrological_cbor::Error),
+}
+
+/// Result type for the DCC library.
+pub type Result<T> = std::result::Result<T, Error>;
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Xml(e) => write!(f, "XML: {e}"),
+            Self::Invalid(s) => write!(f, "Invalid {s}"),
+            Self::Unsupported(s) => write!(f, "Unsupported {s}"),
+            Self::Limit(s) => write!(f, "Limit exceeded: {s}"),
+            Self::Metrology(e) => write!(f, "Metrology: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<metrological_cbor::Error> for Error {
+    fn from(error: metrological_cbor::Error) -> Self {
+        Self::Metrology(error)
+    }
+}
