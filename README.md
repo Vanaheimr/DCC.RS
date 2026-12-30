@@ -5,10 +5,72 @@
 
 A native Rust port of selected [DCC.NET](https://github.com/Vanaheimr/DCC.NET)
 and [DCC.TS](https://github.com/Vanaheimr/DCC.TS) features for PTB **DCC 3.4.0-rc.4**
-and **D-SI 2.3.0**. The first release focuses on single real measurements and
-first-order propagation with correlated inputs.
+and **D-SI 2.3.0**. Read and write typed D-SI result quantities, exchange
+standalone binary measurements and propagate correlated inputs with first-order GUM.
 
-## Read and replace a measurement
+## D-SI result quantities
+
+Use `DigitalCalibrationCertificate::parse_quantities` for rich measurements.
+It follows `dcc:result/dcc:data` through nested DCC lists. Each D-SI result
+is decoded into a `dsi::Quantity`. `to_xml()` regenerates those subtrees from
+typed data while retaining the surrounding DCC. `with_quantity` replaces
+only the selected subtree. Both operations reject signed certificates.
+
+```rust
+use vanaheimr_dcc::{DigitalCalibrationCertificate as Certificate, dsi::{Quantity, Uncertainty}};
+
+fn update(xml: &str) -> vanaheimr_dcc::Result<String> {
+    let doc = Certificate::parse_quantities(xml)?;
+    let u = Uncertainty::expanded("0.0040", "2", "0.95")?;
+    let reading = Quantity::real("-0.000", r"\volt", Some(u))?;
+    doc.with_quantity(0, &reading)
+}
+```
+
+- `Quantity::parse` reads standalone fragments. `Quantity::Measurement`
+  covers real and complex values, constants, intervals and compact XML lists.
+  `Measurement::point` selects individual rows and resolves shared columns.
+- `Quantity::Series` retains explicit rows and list defaults. `Series::row`
+  applies local overrides without duplicating inherited XML fields. A point's
+  individual uncertainty and the series' joint uncertainty remain separate.
+- `Quantity::List` and `Quantity::Hybrid` retain order and nesting. Metadata
+  includes QUDT/SIDF references, time literals, labels and significant digits.
+- `dsi::Estimate` represents standard and expanded uncertainty, coverage
+  intervals, dependencies, and rectangular or ellipsoidal regions. Matrices
+  store columns in document order. `Matrix::get(row, column)` resolves the
+  value and unit. Parsing preserves legacy names and does not check positive
+  semidefiniteness or establish metrological validity.
+- `dsi::Number` stores the original spelling, including signed zero and
+  scientific notation. `decimal()` returns an exact finite value when present.
+  NaN is a separate token and INF is reserved for degrees of freedom.
+- `dsi::Unit` preserves opaque unit text. `factors()` recognizes products of
+  supported named units with prefixes and integer powers. `convert` changes
+  prefixes on matching factors without floating point or implicit rounding.
+
+```rust
+use vanaheimr_dcc::dsi::{Quantity, Unit};
+
+fn main() -> vanaheimr_dcc::Result<()> {
+    let q = Quantity::parse(r#"<si:realListXMLList xmlns:si="https://ptb.de/si">
+        <si:valueXMLList>1.200 -0.00</si:valueXMLList>
+        <si:unitXMLList>\milli\volt</si:unitXMLList>
+    </si:realListXMLList>"#)?;
+    let Quantity::Measurement(table) = q else { unreachable!() };
+    let p = table.point(1).unwrap();
+    let volts: Unit = r"\volt".parse()?;
+    assert_eq!(p.unit.convert(p.first, &volts)?.as_str(), "-0.00000");
+    Ok(())
+}
+```
+
+`parse_quantities_with_limits` counts all points in all representations,
+including compact lists. The defaults are 8 MiB XML, 100,000 nodes, depth
+128 and 10,000 points. D-SI numeric tokens are limited to 2,048 bytes and
+the decimal library's mantissa and exponent bounds. Validate the complete
+document separately against the PTB schema. This projection supports D-SI
+result payloads. Other DCC sections remain outside the typed model.
+
+## Read and replace a scalar measurement
 
 ```rust
 use vanaheimr_dcc::{DigitalCalibrationCertificate, Real};
@@ -23,7 +85,7 @@ fn update(xml: &str) -> vanaheimr_dcc::Result<String> {
 }
 ```
 
-- The parser borrows the input. `as_xml()` returns it unchanged. The typed
+- The scalar parser borrows the input. `as_xml()` returns it unchanged. The typed
   view follows result data through nested lists to `dcc:quantity/si:real`.
   It supports a single named unit with an optional prefix and optional
   standard or expanded univariate uncertainty. Unsupported result payloads
@@ -87,7 +149,7 @@ cargo test --release --locked
 
 The [conformance suite](https://github.com/Vanaheimr/DCCConformanceTests)
 compares XML, binary measurements and GUM results with independent references.
-Full schema validation, additional D-SI quantity types, whole-document
+Full schema validation, a complete DCC document model, whole-document
 mCBOR-DCC, XMLDSig and COSE verification, Monte Carlo propagation and
 conformity decisions remain future work.
 

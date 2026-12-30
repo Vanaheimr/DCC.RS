@@ -1,5 +1,5 @@
 use crate::reading::{text, SI};
-use crate::{Error, Real, Result};
+use crate::{dsi::Quantity, Error, Real, Result};
 use roxmltree::{Document, Node, ParsingOptions};
 use std::ops::Range;
 
@@ -32,13 +32,13 @@ impl Default for Limits {
     }
 }
 
-/// A version-pinned certificate with a typed scalar measurement projection.
+/// A version-pinned certificate with a typed measurement projection.
 /// Original XML is borrowed unchanged. Signatures are never authenticated by parsing.
 #[derive(Debug)]
-pub struct DigitalCalibrationCertificate<'a> {
+pub struct DigitalCalibrationCertificate<'a, T = Real> {
     xml: &'a str,
     id: String,
-    readings: Vec<Real>,
+    readings: Vec<T>,
     ranges: Vec<Range<usize>>,
     signed: bool,
 }
@@ -52,6 +52,35 @@ fn one<'a, 'input>(node: Node<'a, 'input>, name: &'static str) -> Result<Node<'a
     Ok(child)
 }
 
+pub(crate) fn document(xml: &str, limits: Limits) -> Result<Document<'_>> {
+    if xml.len() > limits.bytes {
+        return Err(Error::Limit("XML bytes"));
+    }
+    let doc = Document::parse_with_options(
+        xml,
+        ParsingOptions {
+            allow_dtd: false,
+            entity_resolver: None,
+            nodes_limit: limits.nodes,
+        },
+    )
+    .map_err(Error::Xml)?;
+    let root = doc.root_element();
+    let mut walk = vec![(root, 1usize)];
+    while let Some((node, depth)) = walk.pop() {
+        if depth > limits.depth {
+            return Err(Error::Limit("XML depth"));
+        }
+
+        walk.extend(
+            node.children()
+                .filter(Node::is_element)
+                .map(|child| (child, depth + 1)),
+        );
+    }
+    Ok(doc)
+}
+
 impl<'a> DigitalCalibrationCertificate<'a> {
     /// Parse the supported DCC profile offline. Use the PTB XSD separately for schema validity.
     pub fn parse(xml: &'a str) -> Result<Self> {
@@ -60,37 +89,47 @@ impl<'a> DigitalCalibrationCertificate<'a> {
 
     /// Parse without resolving entities, retrieving schemas or trusting embedded signatures.
     pub fn parse_with_limits(xml: &'a str, limits: Limits) -> Result<Self> {
-        if xml.len() > limits.bytes {
-            return Err(Error::Limit("XML bytes"));
-        }
-        let doc = Document::parse_with_options(
-            xml,
-            ParsingOptions {
-                allow_dtd: false,
-                entity_resolver: None,
-                nodes_limit: limits.nodes,
-            },
-        )
-        .map_err(Error::Xml)?;
+        Self::project(xml, limits, false, |node, budget| {
+            if !node.has_tag_name((SI, "real")) {
+                return Err(Error::Unsupported("non-real quantity in scalar profile"));
+            }
+            *budget = budget.checked_sub(1).ok_or(Error::Limit("readings"))?;
+            Real::parse(node)
+        })
+    }
+
+    /// Parse the full supported D-SI result profile, including lists and complex quantities.
+    pub fn parse_quantities(xml: &'a str) -> Result<DigitalCalibrationCertificate<'a, Quantity>> {
+        Self::parse_quantities_with_limits(xml, Limits::default())
+    }
+
+    /// Parse D-SI quantities with a shared point budget across all results.
+    pub fn parse_quantities_with_limits(
+        xml: &'a str,
+        limits: Limits,
+    ) -> Result<DigitalCalibrationCertificate<'a, Quantity>> {
+        DigitalCalibrationCertificate::project(xml, limits, true, Quantity::read)
+    }
+}
+
+impl<'a, T> DigitalCalibrationCertificate<'a, T> {
+    fn project(
+        xml: &'a str,
+        limits: Limits,
+        allow_context: bool,
+        read: impl Fn(Node<'_, '_>, &mut usize) -> Result<T>,
+    ) -> Result<Self> {
+        let doc = document(xml, limits)?;
+        let mut budget = limits.readings;
+        let signed = doc
+            .descendants()
+            .any(|node| node.has_tag_name((DS, "Signature")));
         let root = doc.root_element();
         if !root.has_tag_name((DCC, "digitalCalibrationCertificate")) {
             return Err(Error::Invalid("DCC root"));
         }
         if root.attribute("schemaVersion") != Some(SCHEMA_VERSION) {
             return Err(Error::Unsupported("DCC schema version"));
-        }
-        let mut signed = false;
-        let mut walk = vec![(root, 1usize)];
-        while let Some((node, depth)) = walk.pop() {
-            if depth > limits.depth {
-                return Err(Error::Limit("XML depth"));
-            }
-            signed |= node.has_tag_name((DS, "Signature"));
-            walk.extend(
-                node.children()
-                    .filter(Node::is_element)
-                    .map(|child| (child, depth + 1)),
-            );
         }
         let admin = one(root, "administrativeData")?;
         let core = one(admin, "coreData")?;
@@ -129,6 +168,10 @@ impl<'a> DigitalCalibrationCertificate<'a> {
                             || child.has_tag_name((DCC, "description"))
                             || child.has_tag_name((DCC, "dateTime"))
                             || child.has_tag_name((DCC, "dateTimeXMLList"))
+                            || (allow_context
+                                && quantity
+                                && (child.has_tag_name((DCC, "relativeUncertainty"))
+                                    || child.has_tag_name((DCC, "uncertainties"))))
                         {
                             continue;
                         }
@@ -138,11 +181,32 @@ impl<'a> DigitalCalibrationCertificate<'a> {
                                 || child.has_tag_name((DCC, "quantity")))
                         {
                             pending.push(child);
-                        } else if quantity && child.has_tag_name((SI, "real")) {
-                            if certificate.readings.len() >= limits.readings {
-                                return Err(Error::Limit("readings"));
+                        } else if allow_context && !quantity && child.has_tag_name((DCC, "refList"))
+                        {
+                            if child.children().filter(Node::is_element).any(|n| {
+                                n.tag_name().namespace() != Some(DCC)
+                                    || !matches!(
+                                        n.tag_name().name(),
+                                        "name" | "description" | "ref"
+                                    )
+                            }) {
+                                return Err(Error::Invalid("reference list"));
                             }
-                            certificate.readings.push(Real::parse(child)?);
+                        } else if quantity
+                            && child.tag_name().namespace() == Some(SI)
+                            && matches!(
+                                child.tag_name().name(),
+                                "real"
+                                    | "realInterval"
+                                    | "hybrid"
+                                    | "complex"
+                                    | "constant"
+                                    | "realListXMLList"
+                                    | "complexListXMLList"
+                                    | "list"
+                            )
+                        {
+                            certificate.readings.push(read(child, &mut budget)?);
                             certificate.ranges.push(child.range());
                         } else {
                             return Err(Error::Unsupported("result payload"));
@@ -171,11 +235,6 @@ impl<'a> DigitalCalibrationCertificate<'a> {
         &self.id
     }
 
-    /// Scalar readings in XML document order.
-    pub fn readings(&self) -> &[Real] {
-        &self.readings
-    }
-
     /// True for a present XMLDSig element, regardless of trust or validity.
     pub fn has_signature(&self) -> bool {
         self.signed
@@ -184,6 +243,59 @@ impl<'a> DigitalCalibrationCertificate<'a> {
     /// Unchanged input, including whitespace, namespaces and attachments.
     pub fn as_xml(&self) -> &'a str {
         self.xml
+    }
+}
+
+impl DigitalCalibrationCertificate<'_, Quantity> {
+    /// Top-level D-SI result quantities, in document order through nested DCC lists.
+    pub fn quantities(&self) -> &[Quantity] {
+        &self.readings
+    }
+
+    /// Rebuild every D-SI result subtree from the model while retaining the DCC envelope.
+    pub fn to_xml(&self) -> Result<String> {
+        if self.signed {
+            return Err(Error::Unsupported("editing signed XML"));
+        }
+        let mut out = String::with_capacity(self.xml.len());
+        let mut offset = 0;
+        for (q, range) in self.readings.iter().zip(&self.ranges) {
+            out.push_str(&self.xml[offset..range.start]);
+            out.push_str(&q.to_xml());
+            offset = range.end;
+        }
+        out.push_str(&self.xml[offset..]);
+        Ok(out)
+    }
+
+    /// Replace one D-SI result subtree. All bytes outside that subtree stay unchanged.
+    pub fn with_quantity(&self, index: usize, value: &Quantity) -> Result<String> {
+        if self.signed {
+            return Err(Error::Unsupported("editing signed XML"));
+        }
+        let range = self
+            .ranges
+            .get(index)
+            .ok_or(Error::Invalid("quantity index"))?;
+        if matches!(
+            value.name(),
+            "realList" | "complexList" | "realIntervalXMLList"
+        ) {
+            return Err(Error::Invalid("quantity outside DCC result profile"));
+        }
+        let replacement = value.to_xml();
+        // A caller can assemble lists and edit fields after parsing.
+        Quantity::parse(&replacement)?;
+        let mut xml = self.xml.to_owned();
+        xml.replace_range(range.clone(), &replacement);
+        Ok(xml)
+    }
+}
+
+impl DigitalCalibrationCertificate<'_, Real> {
+    /// Scalar readings in XML document order.
+    pub fn readings(&self) -> &[Real] {
+        &self.readings
     }
 
     /// Write a new unsigned document, changing only one si:real subtree.

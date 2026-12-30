@@ -4,7 +4,7 @@ use roxmltree::Node;
 
 pub(crate) const SI: &str = "https://ptb.de/si";
 
-const UNITS: &[(&str, Unit)] = &[
+pub(crate) const UNITS: &[(&str, Unit)] = &[
     ("one", Unit::One),
     ("second", Unit::Second),
     ("metre", Unit::Meter),
@@ -49,7 +49,7 @@ const UNITS: &[(&str, Unit)] = &[
     ("byte", Unit::Byte),
 ];
 
-const PREFIXES: &[(&str, Prefix)] = &[
+pub(crate) const PREFIXES: &[(&str, Prefix)] = &[
     ("quetta", Prefix::Quetta),
     ("ronna", Prefix::Ronna),
     ("yotta", Prefix::Yotta),

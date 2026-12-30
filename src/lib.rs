@@ -3,6 +3,7 @@
 #![deny(missing_docs)]
 
 mod certificate;
+pub mod dsi;
 pub mod gum;
 mod reading;
 mod reading_cbor;
@@ -17,6 +18,15 @@ pub fn parse_decimal(value: &str) -> Result<Decimal> {
     if unsigned.starts_with('.') {
         let sign = &value[..value.len() - unsigned.len()];
         return Ok(Decimal::parse(&format!("{sign}0{unsigned}"))?);
+    }
+    // D-SI also permits a decimal point without fractional digits.
+    if let Some((whole, rest)) = unsigned.split_once('.') {
+        if !whole.is_empty()
+            && whole.bytes().all(|c| c.is_ascii_digit())
+            && (rest.is_empty() || rest.starts_with(['e', 'E']))
+        {
+            return Ok(Decimal::parse(&value.replacen('.', "", 1))?);
+        }
     }
     Ok(Decimal::parse(value)?)
 }
