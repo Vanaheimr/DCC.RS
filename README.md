@@ -1,6 +1,7 @@
 # DCC.RS
 
 [![CI](https://github.com/Vanaheimr/DCC.RS/actions/workflows/ci.yml/badge.svg)](https://github.com/Vanaheimr/DCC.RS/actions/workflows/ci.yml)
+[![Nightly](https://github.com/Vanaheimr/DCC.RS/actions/workflows/nightly.yml/badge.svg)](https://github.com/Vanaheimr/DCC.RS/actions/workflows/nightly.yml)
 
 A native Rust port of selected [DCC.NET](https://github.com/Vanaheimr/DCC.NET)
 and [DCC.TS](https://github.com/Vanaheimr/DCC.TS) features for PTB **DCC 3.4.0-rc.4**
@@ -66,6 +67,13 @@ uncertainties independently to 130 fractional places. Inputs are limited to
 
 Use stable Rust with Cargo, rustfmt and Clippy. Cargo fetches a pinned
 MetrologicalCBOR.RS Git revision on the first build.
+
+CI uses the committed lockfile. Nightly runs at 03:29 UTC and can also be
+started manually. It tests the minimum Rust version declared in `Cargo.toml`
+with locked dependencies on Linux. On Linux and Windows it also tests stable
+Rust against MetrologicalCBOR.RS `master` and the latest compatible registry
+dependencies. Those jobs run debug and release tests and check the API docs.
+Dependency changes stay in the temporary workflow checkout.
 
 ```sh
 cargo fmt --check

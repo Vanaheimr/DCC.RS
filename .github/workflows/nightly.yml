@@ -1,0 +1,55 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: '29 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  msrv:
+    name: Minimum Rust version (locked)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test the minimum version declared in Cargo.toml
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["rust-version"])')
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]]; then version="$version.0"; fi
+          rustup toolchain install "$version" --profile minimal
+          cargo "+$version" test --locked --all-features
+
+  upstream:
+    name: Stable with current dependencies (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - name: Resolve MetrologicalCBOR.RS master and compatible registry updates
+        shell: bash
+        run: |
+          cargo +stable add metrological-cbor --git https://github.com/Vanaheimr/MetrologicalCBOR.RS.git --branch master
+          cargo +stable update
+          cargo +stable tree --locked
+      - run: cargo +stable test --all-features --locked
+      - run: cargo +stable test --release --all-features --locked
+      - name: Check documentation
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo +stable doc --no-deps --all-features --locked
