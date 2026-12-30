@@ -123,3 +123,54 @@ fn resource_bounds() {
         assert!(Certificate::parse_with_limits(XML, limits).is_err());
     }
 }
+
+#[test]
+fn negative_zero_uses_the_dcc_map_and_keeps_scale() {
+    for scale in 0..=28 {
+        let token = if scale == 0 {
+            "-0".to_string()
+        } else {
+            format!("-0.{}", "0".repeat(scale))
+        };
+        let real = Real::new(&token, r"\volt", None).unwrap();
+        assert!(real.is_negative_zero());
+        assert!(real.to_mcbor().is_err());
+        let bytes = real.to_dcc_mcbor().unwrap();
+        assert_eq!(bytes[0], 0xa3);
+        let decoded = Real::from_dcc_mcbor(&bytes).unwrap();
+        assert_eq!(decoded.value(), token);
+        assert_eq!(decoded.to_dcc_mcbor().unwrap(), bytes);
+        let positive = Real::new(&token[1..], r"\volt", None).unwrap();
+        assert_eq!(
+            positive.to_dcc_mcbor().unwrap(),
+            positive.to_mcbor().unwrap()
+        );
+    }
+    let bytes = Real::new("-0.00", r"\volt", None)
+        .unwrap()
+        .to_dcc_mcbor()
+        .unwrap();
+    for token in ["+0.00", "-0.01", "-00.0", " -0.0", "-0e00"] {
+        let mut bad = bytes.clone();
+        bad[bytes.len() - 5..].copy_from_slice(token.as_bytes());
+        assert!(Real::from_dcc_mcbor(&bad).is_err());
+    }
+    assert!(Real::new(&format!("-0.{}", "0".repeat(29)), r"\volt", None)
+        .unwrap()
+        .to_dcc_mcbor()
+        .is_err());
+}
+
+#[test]
+fn signed_reading_keeps_its_uncertainty() {
+    let xml = XML.replace("800.00","-0.000").replace("</si:real>","<si:measurementUncertaintyUnivariate><si:standardMU><si:valueStandardMU>0.010</si:valueStandardMU></si:standardMU></si:measurementUncertaintyUnivariate></si:real>");
+    let doc = Certificate::parse(&xml).unwrap();
+    let real = &doc.readings()[0];
+    assert_eq!(
+        Real::from_dcc_mcbor(&real.to_dcc_mcbor().unwrap())
+            .unwrap()
+            .to_xml(),
+        real.to_xml()
+    );
+    assert!(Certificate::parse(&xml.replace("0.010", "-0.000")).is_err());
+}

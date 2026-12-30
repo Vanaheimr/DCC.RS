@@ -175,6 +175,10 @@ fn uncertainty(node: Node<'_, '_>) -> Result<Uncertainty> {
     let degrees = get("degreesOfFreedom")?
         .map(|s| parse_decimal(&s))
         .transpose()?;
+    // D-SI forbids a minus sign on the uncertainty magnitude, even at zero.
+    if get(names[0])?.is_some_and(|s| s.starts_with('-')) {
+        return Err(Error::Invalid("negative uncertainty magnitude"));
+    }
     Ok(Uncertainty::new(
         number(names[0])?,
         expanded.then(|| number("coverageFactor")).transpose()?,
@@ -257,9 +261,14 @@ impl Real {
         &self.measurement
     }
 
+    /// Whether this D-SI value is zero with an explicit negative sign.
+    pub fn is_negative_zero(&self) -> bool {
+        self.value.starts_with('-') && self.measurement.value().is_zero()
+    }
+
     /// Encode tag 44252. A zero integer coefficient cannot carry a negative sign.
     pub fn to_mcbor(&self) -> Result<Vec<u8>> {
-        if self.value.starts_with('-') && self.measurement.value().is_zero() {
+        if self.is_negative_zero() {
             return Err(Error::Unsupported("negative zero in tag 44252"));
         }
         Ok(self.measurement.to_cbor()?)

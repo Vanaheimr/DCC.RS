@@ -5,6 +5,7 @@
 mod certificate;
 pub mod gum;
 mod reading;
+mod reading_cbor;
 
 pub use certificate::{DigitalCalibrationCertificate, Limits, SCHEMA_VERSION};
 pub use metrological_cbor::{Decimal, Distribution, Measurement, Uncertainty};

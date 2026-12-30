@@ -17,8 +17,8 @@ fn update(xml: &str) -> vanaheimr_dcc::Result<String> {
     let certificate = DigitalCalibrationCertificate::parse(xml)?;
     let first = &certificate.readings()[0];
     println!("{} = {} {}", certificate.identifier(), first.value(), first.unit());
-    let bytes = first.to_mcbor()?;
-    let restored = Real::from_mcbor(&bytes)?;
+    let bytes = first.to_dcc_mcbor()?;
+    let restored = Real::from_dcc_mcbor(&bytes)?;
     certificate.with_reading(0, &restored)
 }
 ```
@@ -35,8 +35,12 @@ fn update(xml: &str) -> vanaheimr_dcc::Result<String> {
   works offline. DTD entity declarations are disabled.
 - [MetrologicalCBOR.RS](https://github.com/Vanaheimr/MetrologicalCBOR.RS)
   handles deterministic measurement tag 44252. Decimal scale survives the
-  binary exchange. A negative zero is retained in XML and rejected on binary
-  export because its integer coefficient cannot express the sign.
+  binary exchange. `Real::value()` preserves the XML sign and
+  `Real::is_negative_zero()` distinguishes the two zeros. The underlying
+  numeric measurement compares them equally. For a negative zero,
+  `to_dcc_mcbor()` uses the mCBOR-DCC real map with text such as `"-0.00"`
+  (0–28 decimal places). The tag-only `to_mcbor()` rejects such readings
+  because an integer coefficient cannot carry the sign.
 
 ## Propagate uncertainty
 
