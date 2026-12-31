@@ -1,6 +1,6 @@
 //! Decimal text at the JavaScript boundary, including the callback results.
 use super::error;
-use crate::{dsi::Quantity, monte_carlo::*, parse_decimal as dec, Decimal, Error, Result};
+use crate::{dsi::Quantity, monte_carlo::*, Decimal, Error, Result};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
@@ -18,34 +18,7 @@ fn draw(model: &Model) -> Result<String> {
         .as_string()
         .ok_or(Error::Invalid("decimal model output"))
 }
-fn parse(input: &str) -> Result<Value> {
-    if input.len() > 8 * 1024 * 1024 {
-        return Err(Error::Limit("simulation JSON"));
-    }
-    serde_json::from_str(input).map_err(|_| Error::Invalid("simulation JSON"))
-}
-fn text(x: &Value) -> Result<&str> {
-    x.as_str().ok_or(Error::Invalid("expected string"))
-}
-fn number(x: &str) -> Result<Decimal> {
-    if x.len() > 4096 {
-        return Err(Error::Limit("numeric token"));
-    }
-    dec(x)
-}
-fn array(x: &Value) -> Result<&[Value]> {
-    x.as_array()
-        .map(Vec::as_slice)
-        .ok_or(Error::Invalid("sample array"))
-}
-fn row(xs: &Value) -> Result<Vec<Decimal>> {
-    array(xs)?.iter().map(|x| number(text(x)?)).collect()
-}
-fn count(v: &Value) -> Result<usize> {
-    v.as_u64()
-        .and_then(|n| usize::try_from(n).ok())
-        .ok_or(Error::Invalid("simulation count"))
-}
+use crate::assessment::{array, count, number, parse, row, text};
 fn options(v: &Value) -> Result<(Coverage, Option<Adaptive>)> {
     if !v.is_object() {
         return Err(Error::Invalid("simulation options"));
@@ -284,4 +257,15 @@ pub fn monte_carlo_many(settings: &str, model: &Model) -> std::result::Result<St
 #[wasm_bindgen(js_name=roundTripQuantity)]
 pub fn quantity(xml: &str) -> std::result::Result<String, JsError> {
     Ok(Quantity::parse(xml).map_err(error)?.to_xml())
+}
+
+/// Compare D-SI intervals or validate a GUM prediction with an adaptive model.
+#[wasm_bindgen(js_name=validateGum)]
+pub fn validate_gum(settings: &str, model: &Model) -> std::result::Result<String, JsError> {
+    crate::assessment::validate_gum(settings, || number(&draw(model)?)).map_err(error)
+}
+/// Assess a specific item or the global process risks.
+#[wasm_bindgen(js_name=assessConformity)]
+pub fn assess_conformity(settings: &str) -> std::result::Result<String, JsError> {
+    crate::assessment::assess_conformity(settings).map_err(error)
 }

@@ -3,6 +3,7 @@
 //! inputs of a trial. SplitMix64 is for reproducible simulation only.
 mod joint;
 mod sampler;
+mod validation;
 use crate::{
     gum::{decimal, MAX_DIMENSION},
     Decimal, Error, Result,
@@ -11,6 +12,7 @@ pub use joint::*;
 use num_bigint::BigInt;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 pub use sampler::{multiply, Gaussian, Sampler};
+pub use validation::{compare_intervals, Comparison, Validation, ValidationStatus};
 
 /// Bounds checked before drawing the requested trial budget.
 #[derive(Clone, Copy, Debug)]
@@ -172,7 +174,7 @@ pub(crate) fn scale_of<'a>(xs: impl Iterator<Item = &'a Decimal>) -> Result<usiz
     xs.map(places).try_fold(0, |m, x| Ok(m.max(x?)))
 }
 // Nearest integer with ties to even. All denominators are positive.
-fn divide(n: BigInt, d: &BigInt) -> BigInt {
+pub(crate) fn divide(n: BigInt, d: &BigInt) -> BigInt {
     let v = n.abs();
     let mut q = &v / d;
     let r = (v % d) * 2u8;
@@ -273,6 +275,16 @@ pub fn adaptive(
     options: Adaptive,
     coverage: &Coverage,
     interval: Interval,
+    model: impl FnMut() -> Result<Decimal>,
+) -> Result<AdaptiveResult<Scalar>> {
+    adaptive_scalar(options, coverage, interval, false, model)
+}
+
+fn adaptive_scalar(
+    options: Adaptive,
+    coverage: &Coverage,
+    interval: Interval,
+    validation: bool,
     mut model: impl FnMut() -> Result<Decimal>,
 ) -> Result<AdaptiveResult<Scalar>> {
     let size = coverage.batch(options, 2, 1)?;
@@ -290,7 +302,11 @@ pub fn adaptive(
             continue;
         }
         let result = summarize(&values, coverage, interval)?;
-        let delta = tolerance(&result.u, options.digits)?;
+        let mut delta = tolerance(&result.u, options.digits)?;
+        if validation {
+            // JCGM 101 section 8.2 tightens only the simulation stopping test.
+            delta = multiply(&delta, &crate::parse_decimal("0.2")?)?;
+        }
         let converged = stable(&stats, &vec![delta.clone(); 4])?;
         if converged || batches == options.max_batches {
             return Ok(AdaptiveResult {

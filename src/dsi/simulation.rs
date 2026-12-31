@@ -21,18 +21,48 @@ fn number(name: &str, value: &Decimal) -> Result<Numbers> {
 impl Scalar {
     /// Represent the estimate and empirical interval without inferring a distribution.
     pub fn to_dsi(&self, unit: &str) -> Result<Quantity> {
-        let uncertainty = Uncertainty {
+        let uncertainty =
+            Uncertainty::coverage_interval(&self.u, &self.lower, &self.upper, &self.probability)?;
+        Quantity::real(&self.estimate.to_string(), unit, Some(uncertainty))
+    }
+}
+impl Uncertainty {
+    /// Empirical scalar interval with an explicit standard uncertainty and probability.
+    pub fn coverage_interval(
+        u: &Decimal,
+        lower: &Decimal,
+        upper: &Decimal,
+        probability: &Decimal,
+    ) -> Result<Self> {
+        if u.is_negative()
+            || lower.compare_quantity(upper).is_gt()
+            || !probability.is_positive()
+            || probability.compare_quantity(&Decimal::from_int(1)?).is_gt()
+        {
+            return Err(Error::Invalid("coverage interval"));
+        }
+        Ok(Self {
             wrapper: Some("measurementUncertaintyUnivariate".into()),
             kind: "coverageIntervalMU".into(),
             estimate: Estimate::Interval(
-                number("valueStandardMU", &self.u)?,
-                number("intervalMin", &self.lower)?,
-                number("intervalMax", &self.upper)?,
-                number("coverageProbability", &self.probability)?,
+                number("valueStandardMU", u)?,
+                number("intervalMin", lower)?,
+                number("intervalMax", upper)?,
+                number("coverageProbability", probability)?,
             ),
             parameters: Parameters::default(),
-        };
-        Quantity::real(&self.estimate.to_string(), unit, Some(uncertainty))
+        })
+    }
+    /// Set an explicit distribution for a univariate uncertainty.
+    pub fn with_distribution(mut self, name: &str) -> Result<Self> {
+        if name.trim().is_empty()
+            || name.chars().any(char::is_control)
+            || self.wrapper() != Some("measurementUncertaintyUnivariate")
+        {
+            return Err(Error::Invalid("univariate distribution"));
+        }
+        self.parameters.distribution = Some(Column::single("distribution", name.to_owned()));
+        Ok(self)
     }
 }
 impl Quantity {

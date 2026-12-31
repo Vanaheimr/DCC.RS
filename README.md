@@ -73,7 +73,7 @@ products. Recompute from the agreed rule and independently selected
 quantities, then use `decision::matches_statement` to check the convention,
 ordered references, status values and list shape. The conventions
 `DCC-Decision/1` and `DCC-Joint/1` belong to the interoperability profile.
-Monte Carlo probability and risk estimation are outside this API.
+Use `decision::ConformityRule` for probabilities and risk estimation.
 
 ## Validate and edit a complete certificate
 
@@ -317,6 +317,51 @@ products. Sensitivities must already use the covariance coordinates.
 Integer arithmetic keeps moments exact and rounds standard and expanded
 uncertainties independently to 130 fractional places. Inputs are limited to
 64 coordinates, 64 outputs, 29 coefficient digits and 28 fractional places.
+
+## GUM validation and conformity assessment
+
+`GumResult::validate_with_monte_carlo` accepts a scalar estimate, adaptive
+options, coverage, interval and a model callback. For JCGM 101 section 8
+it tests stability at δ/5 and endpoint agreement at δ. The result retains
+the simulation and comparison even if the budget runs out. In that case
+`ValidationStatus::Inconclusive` takes precedence over endpoint agreement.
+`monte_carlo::compare_intervals` accepts an expanded and an empirical D-SI
+quantity with matching units and coverage probabilities. It reports only
+endpoint agreement because the XML contains no batch history.
+
+`decision::ConformityRule` implements scalar JCGM 106 assessment. Supply
+inclusive tolerance bounds and optionally acceptance bounds or a signed
+guard. Use `normal`, `uniform` or `samples` for a posterior, or `interval`
+for bounds without an assumed density. Only the specific consumer risk
+applies on acceptance and only the producer risk on rejection. For global
+risks use paired property and indication samples or `global_normal` with
+independent additive measurement error and optional bias. It integrates
+over the standardized process on [−12, 12] using 16-point Gauss–Legendre
+quadrature and reports probabilities to 18 decimal places.
+
+WebAssembly exports `validateGum(settings, model)` and
+`assessConformity(settings)`. Both exchange JSON strings. The optional
+native feature `assessment-json` exposes the same protocol in `assessment`.
+Use decimal strings for quantities and integer counts for budgets.
+
+```js
+const validation = JSON.parse(dcc.validateGum(JSON.stringify({
+    estimate: "0", inputU: "1", sensitivity: "1", k: "1.96",
+    probability: ".95", digits: 1, interval: "symmetric", maxBatches: 5,
+    unit: "\\volt", capture: true
+}), () => random.normal("0", "1")));
+const risk = JSON.parse(dcc.assessConformity(JSON.stringify({
+    kind: "normal", tolerance: { upper: "1" }, guard: ".2",
+    measured: ".8", u: ".1"
+})));
+```
+
+Here `random` is a `dcc.MonteCarloSampler` as in the example below. For
+correlated inputs replace `inputU` and `sensitivity` with `covariance`
+and `sensitivities`. With `capture: true`, pass the resulting `gumXml`,
+`xml` and `digits` alone to compare the exported intervals. The callback
+is unused in that mode. See [the bindings](src/assessment.rs) and
+[Wasm examples](scripts/test-wasm.mjs) for the other input shapes.
 
 ## Monte Carlo propagation
 

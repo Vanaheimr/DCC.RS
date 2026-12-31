@@ -59,3 +59,27 @@ try {
     key.free();
     signer.free();
 }
+
+const gum = {
+    estimate: '0', covariance: [['1', '.5'], ['.5', '1']], sensitivities: ['1', '-1'],
+    k: '1', probability: '.95', unit: '\\volt', digits: 2, interval: 'symmetric', maxBatches: 2, capture: true,
+};
+let draws = 0;
+const validation = JSON.parse(dcc.validateGum(JSON.stringify(gum), () => draws++ % 2 ? '1' : '-1'));
+assert.equal(validation.status, 'validated');
+assert.equal(draws, 20000);
+const { xml, gumXml } = validation;
+assert.deepEqual(JSON.parse(dcc.validateGum(JSON.stringify({ xml, gumXml, digits: 2 }), unused)),
+    { comparison: validation.comparison });
+assert.throws(() => dcc.validateGum(JSON.stringify({ ...gum, maxValues: 19999 }), unused), /Limit exceeded/);
+assert.throws(() => dcc.validateGum(JSON.stringify(gum), () => 1), /decimal model output/);
+const assess = (request) => JSON.parse(dcc.assessConformity(JSON.stringify(request)));
+const tolerance = { upper: '0' };
+assert.deepEqual(assess({ kind: 'global', tolerance, mean: '0', process: '1', measurement: '1' }),
+    { pc: '0.5', pa: '0.5', consumer: '0.125', producer: '0.125' });
+const item = { kind: 'standard', tolerance, measured: '0', u: '1', unit: '\\volt', capture: true };
+const observed = assess(item);
+assert.equal(observed.consumer, '0.5');
+assert.equal(observed.producer, null);
+assert.throws(() => assess({ kind: 'standard', tolerance, unit: '\\ampere', xml: observed.xml }), /unit/);
+assert.throws(() => assess({ kind: 'pairs', tolerance, pairs: [['0', '0']], maxValues: 1 }), /Limit exceeded/);

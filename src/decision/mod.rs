@@ -1,6 +1,7 @@
 //! Exact ILAC-G8 decisions for D-SI real quantities. Limits use the GUM
 //! decimal grid. Expanded guards retain the full product precision.
 //! Statement matching checks the declared decision, independently of trust.
+mod conformity;
 mod joint;
 use crate::{
     dsi::{self, Estimate, Unit},
@@ -8,6 +9,7 @@ use crate::{
     model::{Quantity, StatementMetaData},
     Decimal, Error, Result,
 };
+pub use conformity::{ConformityRule, GlobalRisk, ProbabilityBounds, SpecificRisk};
 pub use joint::{JointRegion, JointRule};
 use num_bigint::BigInt;
 use num_traits::Signed;

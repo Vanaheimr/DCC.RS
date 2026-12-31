@@ -2,6 +2,11 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+#[cfg(any(
+    feature = "assessment-json",
+    all(target_arch = "wasm32", target_os = "unknown")
+))]
+pub mod assessment;
 mod certificate;
 pub mod decision;
 pub mod dsi;

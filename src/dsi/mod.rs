@@ -15,6 +15,28 @@ pub use xml::Column;
 use xml::{element, Fields, WriteXml};
 
 type Numbers = Column<Number>;
+pub(crate) fn scalar_number(column: &Column<Number>) -> Result<&crate::Decimal> {
+    match column.values() {
+        [v] => v
+            .decimal()
+            .ok_or(Error::Invalid("finite uncertainty parameter")),
+        _ => Err(Error::Invalid("scalar parameter")),
+    }
+}
+pub(crate) fn scalar_reading(q: &Quantity) -> Result<(&crate::Decimal, &str, &Uncertainty)> {
+    let Quantity::Measurement(m) = q else {
+        return Err(Error::Invalid("scalar reading"));
+    };
+    if m.name() != "real" {
+        return Err(Error::Invalid("real reading"));
+    }
+    let p = m.point(0).ok_or(Error::Invalid("reading metadata"))?;
+    Ok((
+        p.first.decimal().ok_or(Error::Invalid("finite reading"))?,
+        p.unit.as_str(),
+        p.uncertainty.ok_or(Error::Invalid("missing uncertainty"))?,
+    ))
+}
 type Strings = Column<String>;
 
 /// Values of one scalar, one list row or a complete compact table.
