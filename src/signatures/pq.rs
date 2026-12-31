@@ -133,6 +133,17 @@ pub(super) fn slh_generate(index: u8) -> Result<(Vec<u8>, Vec<u8>)> {
         Ok((pk.into_bytes().to_vec(), sk.into_bytes().to_vec()))
     })
 }
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn slh_public(index: u8, sk: &[u8]) -> Result<Vec<u8>> {
+    use fips205::traits::{SerDes, Signer};
+    slh!(index, {
+        // The FIPS 205 importer also recomputes and checks the public root.
+        let key =
+            alg::PrivateKey::try_from_bytes(sk.try_into().map_err(|_| BAD)?).map_err(|_| BAD)?;
+        Ok(key.get_public_key().into_bytes().to_vec())
+    })
+}
+
 pub(super) fn slh_sign(
     index: u8,
     hashed: bool,

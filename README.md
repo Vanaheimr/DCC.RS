@@ -402,6 +402,39 @@ HashML-DSA rejects certificate headers. XML embedded keys use
 post-quantum operations, especially in debug builds. The conformance
 adapter uses 32 MiB.
 
+## Exchange private signing keys
+
+Native builds import and export all 59 signing profiles in the PKCS#8
+encodings shared with DCC.NET and DCC.TS. Each atomic composite has one
+profile-specific identifier and one private payload. Exchange the two keys
+of a dual signature separately. RSA hash and padding profiles share a key
+identifier, so select the intended signature profile explicitly.
+
+```rust
+use vanaheimr_dcc::{Result, signatures::SigningKey};
+
+fn roundtrip(password: &str) -> Result<()> {
+    let algorithm = "ed25519".parse()?;
+    let original = SigningKey::generate(algorithm)?;
+    let pem = original.to_encrypted_pkcs8_pem(password)?;
+    let imported = SigningKey::from_encrypted_pkcs8_pem(algorithm, &pem, password)?;
+    assert_eq!(original.verification_key().spki(), imported.verification_key().spki());
+    Ok(())
+}
+```
+
+Encrypted PEM uses PBES2 with AES-256-CBC, a fresh salt and IV, and
+PBKDF2-HMAC-SHA256 with 600,000 iterations by default. Supply a nonempty
+UTF-8 password. Authenticate the sender separately and compare the derived
+public SPKI with a trusted pin. Password decryption alone establishes no trust.
+
+`SigningKey::from_pkcs8_der` and `to_pkcs8_der` handle unencrypted DER.
+The importer checks the profile, derives the public key and requires the
+canonical encoding. It accepts up to 4,096 bytes of plaintext DER, 8,192
+bytes of encrypted PEM and 10,000,000 PBKDF2 iterations. Exported documents
+are cleared on drop. Clear caller-owned passwords and input buffers too.
+The WebAssembly API keeps private keys inside the browser.
+
 ## Propagate uncertainty
 
 ```rust

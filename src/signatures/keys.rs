@@ -1,3 +1,6 @@
+#[cfg(not(target_arch = "wasm32"))]
+mod private;
+
 use super::{
     algorithm::{Hash, Kind::*, Traditional},
     pq,
