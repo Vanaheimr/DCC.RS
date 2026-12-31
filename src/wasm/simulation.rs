@@ -33,12 +33,7 @@ fn options(v: &Value) -> Result<(Coverage, Option<Adaptive>)> {
             .transpose()?
             .unwrap_or("0.95"),
     )?)?;
-    if let Some(t) = v.get("maxTrials") {
-        c.limits.trials = c.limits.trials.min(count(t)?)
-    }
-    if let Some(t) = v.get("maxValues") {
-        c.limits.values = c.limits.values.min(count(t)?)
-    }
+    c.limits = crate::assessment::limits(v)?;
     let adaptive = match v.get("maxBatches") {
         Some(b) => Some(Adaptive {
             max_batches: count(b)?,

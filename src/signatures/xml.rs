@@ -145,6 +145,20 @@ pub fn sign_with_limits(
 
 /// Check every direct signature against the original XML. No URI resolution or general XPath.
 pub fn verify(xml: &str, options: Options<'_>) -> Result<Report> {
+    let checks = evidence(xml, options, false)?;
+    let valid = match schema::validate_with_limits(xml, options.limits.xml) {
+        Ok(()) => true,
+        Err(Error::Schema(_)) => false,
+        Err(e) => return Err(e),
+    };
+    Ok(checks.finish(valid))
+}
+
+pub(super) fn evidence<'a>(
+    xml: &str,
+    options: Options<'a>,
+    allow_missing: bool,
+) -> Result<Checks<'a>> {
     let limits = options.limits;
     let doc = document(xml, limits.xml)?;
     let root = doc.root_element();
@@ -169,6 +183,10 @@ pub fn verify(xml: &str, options: Options<'_>) -> Result<Report> {
         let expected = info(algorithm, multi, &payload)?;
         let value = decode(single(block, DS, "SignatureValue")?)?;
         let embedded = if matches!(options.trust, super::Trust::Embedded) {
+            if allow_missing && !block.children().any(|n| n.has_tag_name((DS, "KeyInfo"))) {
+                checks.unavailable(algorithm);
+                continue;
+            }
             Some(decode(single(
                 single(block, DS, "KeyInfo")?,
                 DS11,
@@ -186,10 +204,5 @@ pub fn verify(xml: &str, options: Options<'_>) -> Result<Report> {
             actual == expected,
         )?;
     }
-    let valid = match schema::validate_with_limits(xml, limits.xml) {
-        Ok(()) => true,
-        Err(Error::Schema(_)) => false,
-        Err(e) => return Err(e),
-    };
-    Ok(checks.finish(valid))
+    Ok(checks)
 }

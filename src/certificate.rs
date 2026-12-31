@@ -13,6 +13,12 @@ const DS: &str = "http://www.w3.org/2000/09/xmldsig#";
 pub struct Limits {
     /// Maximum UTF-8 bytes.
     pub bytes: usize,
+    /// Maximum input length in UTF-16 code units, before XML normalization.
+    pub input_length: usize,
+    /// Maximum element count including the root.
+    pub elements: usize,
+    /// Maximum attributes on one element, including namespace declarations.
+    pub attributes: usize,
     /// Maximum DOM nodes including text and comments.
     pub nodes: u32,
     /// Maximum nested XML elements.
@@ -25,6 +31,9 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             bytes: 8 * 1024 * 1024,
+            input_length: 16 * 1024 * 1024,
+            elements: 250_000,
+            attributes: 128,
             nodes: 100_000,
             depth: 128,
             readings: 10_000,
@@ -52,10 +61,51 @@ fn one<'a, 'input>(node: Node<'a, 'input>, name: &'static str) -> Result<Node<'a
     Ok(child)
 }
 
-pub(crate) fn document(xml: &str, limits: Limits) -> Result<Document<'_>> {
+// Enforce wire limits before allocating the DOM. roxmltree exposes inherited
+// namespaces, so it cannot count the declarations present on each start tag.
+pub(crate) fn check_xml(xml: &str, limits: Limits) -> Result<()> {
+    use quick_xml::{events::Event, Reader};
     if xml.len() > limits.bytes {
         return Err(Error::Limit("XML bytes"));
     }
+    if xml.len() > limits.input_length && xml.encode_utf16().count() > limits.input_length {
+        return Err(Error::Limit("XML length"));
+    }
+    let mut reader = Reader::from_str(xml);
+    let mut depth = 0usize;
+    let mut elements = 0;
+    loop {
+        let event = reader
+            .read_event()
+            .map_err(|_| Error::Invalid("XML syntax"))?;
+        match &event {
+            Event::Start(tag) | Event::Empty(tag) => {
+                elements += 1;
+                if depth >= limits.depth {
+                    return Err(Error::Limit("XML depth"));
+                }
+                if elements > limits.elements {
+                    return Err(Error::Limit("XML elements"));
+                }
+                if tag
+                    .attributes()
+                    .with_checks(false)
+                    .nth(limits.attributes)
+                    .is_some()
+                {
+                    return Err(Error::Limit("XML attributes"));
+                }
+                depth += usize::from(matches!(event, Event::Start(_)));
+            }
+            Event::End(_) => depth = depth.checked_sub(1).ok_or(Error::Invalid("XML depth"))?,
+            Event::Eof => return Ok(()),
+            _ => {}
+        }
+    }
+}
+
+pub(crate) fn document(xml: &str, limits: Limits) -> Result<Document<'_>> {
+    check_xml(xml, limits)?;
     let doc = Document::parse_with_options(
         xml,
         ParsingOptions {

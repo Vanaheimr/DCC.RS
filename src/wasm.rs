@@ -36,7 +36,26 @@ use serde_json::json;
 use wasm_bindgen::prelude::*;
 
 fn error(e: crate::Error) -> JsError {
-    JsError::new(&e.to_string())
+    match e.limit_code() {
+        Some(code) => JsError::new(&format!("{code}: {e}")),
+        None => JsError::new(&e.to_string()),
+    }
+}
+
+/// Bounded inspection without trust or integrity assertions.
+#[wasm_bindgen(js_name=inspectDocument)]
+pub fn inspect_document(bytes: &[u8], format: &str, settings: &str) -> Result<(), JsError> {
+    crate::assessment::inspect_document(bytes, format, settings).map_err(error)
+}
+/// Independent signature, trust, policy, XSD and profile evidence.
+#[wasm_bindgen(js_name=assessXml)]
+pub fn assess_xml(source: &str, settings: &str) -> Result<String, JsError> {
+    crate::assessment::assess_xml(source, settings).map_err(error)
+}
+/// Assess COSE with the original protected headers, payload and external AAD.
+#[wasm_bindgen(js_name=assessCose)]
+pub fn assess_cose(bytes: &[u8], aad: &[u8], settings: &str) -> Result<String, JsError> {
+    crate::assessment::assess_cose(bytes, aad, settings).map_err(error)
 }
 
 /// Classify one decimal reading with an external scalar rule.

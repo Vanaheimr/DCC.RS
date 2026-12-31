@@ -81,6 +81,40 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl Error {
+    /// Stable resource category. Syntax, authentication and domain errors
+    /// are never reported as exhausted budgets.
+    pub fn limit_code(&self) -> Option<&'static str> {
+        use metrological_cbor::ErrorCode as Code;
+        match self {
+            Self::Limit("XML signatures" | "COSE signatures" | "key attempts" | "public key") => {
+                Some("ERR_SIGNATURE_LIMIT_EXCEEDED")
+            }
+            Self::Xml(roxmltree::Error::NodesLimitReached) => Some("ERR_XML_LIMIT_EXCEEDED"),
+            Self::Limit("CBOR input") => Some("ERR_MCBOR_LIMIT_EXCEEDED"),
+            Self::Metrology(e)
+                if matches!(
+                    e.code,
+                    Code::Depth
+                        | Code::Items
+                        | Code::String
+                        | Code::Array
+                        | Code::Map
+                        | Code::Input
+                        | Code::Bignum
+                ) =>
+            {
+                Some("ERR_MCBOR_LIMIT_EXCEEDED")
+            }
+            Self::Limit(s) if s.starts_with("XML") || *s == "canonical XML" => {
+                Some("ERR_XML_LIMIT_EXCEEDED")
+            }
+            Self::Limit(_) => Some("ERR_METROLOGY_LIMIT_EXCEEDED"),
+            _ => None,
+        }
+    }
+}
+
 impl From<metrological_cbor::Error> for Error {
     fn from(error: metrological_cbor::Error) -> Self {
         Self::Metrology(error)

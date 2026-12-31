@@ -44,6 +44,57 @@ validation, document codecs, signatures and Monte Carlo simulation.
 First-order GUM, budgets, calibration and MPE also run in WebAssembly.
 Scalar and joint decisions, joint risk estimation and DCC statement checks run on both targets.
 
+## Assess signed documents
+
+Use `signatures::assessment::{assess_xml, assess_cose}` for a detailed
+`Verdict`. Both accept `signatures::Options` and `Validation::default()`.
+The schema and the local Schematron profile are evaluated by default.
+`integrity` distinguishes missing key material, unsigned documents and
+invalid signatures. Each signer records its matching pin index.
+`authenticated` requires independent trust. `all_valid()` combines
+integrity, family policy and requested checks. Only `accepted()` requires
+trust and complete positive domain evidence. This does not decide whether
+the instrument meets its calibration tolerances.
+
+With `assessment-json` or WebAssembly, supply SPKIs as base64 DER and pass
+the settings separately from the original document. The example uses an
+independently obtained P-256 public key.
+
+```js
+const settings = JSON.stringify({
+    keys: [{ algorithm: 'p256', spki: trustedSpkiBase64 }],
+    policy: 'RequireAllPresentValid',
+    schema: true,
+    schematron: true,
+    maxSignatures: 4,
+    maxKeyAttempts: 16,
+});
+const xmlVerdict = JSON.parse(dcc.assessXml(xml, settings));
+const coseVerdict = JSON.parse(dcc.assessCose(envelopeBytes, externalAad, settings));
+```
+
+Omitting pins defaults to an empty list. Explicit `embedded: true` allows
+integrity checks with embedded keys only when `keys` is absent. Empty pins
+never fall back to embedded material. `RequireHybrid` and `RequirePostQuantum`
+apply after successful integrity verification. `schematron: true` implies
+XSD validation. A valid signature may authenticate a schema-invalid document.
+
+`inspectDocument(bytes, format, settings)` accepts `xml`, `mcbor` and `auto`.
+Auto inspection includes untrusted COSE payloads. It grants no trust.
+Use `openCose` for authenticated release. The JSON interfaces allow lowering
+these inclusive budgets, subject to Rust's additional byte and DOM ceilings.
+
+| Scope | Settings |
+| --- | --- |
+| Source XML or each embedded XML signature | `maxInputLength` in UTF-16 code units, `maxXmlDepth`, `maxElements`, `maxAttributesPerElement` including namespace declarations |
+| CBOR envelope, protected headers and attached payload | `maxInputBytes`, `maxCborDepth`, `maxItems`, `maxStringBytes`, `maxMapPairs`, `maxArrayItems` |
+| Signature lists and verification | `maxSignatures`, `maxKeyAttempts` shared across signers |
+| Simulation and sampled risk | `maxTrials`, `maxValues` |
+
+A budget violation returns an error. `Error::limit_code()` and the prefix of
+the Wasm error message identify `ERR_XML_LIMIT_EXCEEDED`, `ERR_MCBOR_LIMIT_EXCEEDED`,
+`ERR_SIGNATURE_LIMIT_EXCEEDED` or `ERR_METROLOGY_LIMIT_EXCEEDED`.
+
 ## Check semantics and issue decisions
 
 `schematron::validate(xml)` evaluates the fixed [local profile](schemas/dcc-3.4.0-rc.4.sch)
@@ -228,7 +279,7 @@ fn main() -> vanaheimr_dcc::Result<()> {
 
 `parse_quantities_with_limits` counts all points in all representations,
 including compact lists. The defaults are 8 MiB XML, 100,000 nodes, depth
-128 and 10,000 points. D-SI numeric tokens are limited to 2,048 bytes and
+128, 128 attributes per element and 10,000 points. D-SI numeric tokens are limited to 2,048 bytes and
 the decimal library's mantissa and exponent bounds. This lightweight projection
 reads D-SI result payloads. Use `Document::parse` to validate all sections.
 

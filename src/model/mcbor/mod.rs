@@ -30,6 +30,8 @@ pub struct Options {
     pub cbor: DecodeLimits,
     /// Bounds for XML serialization and XSD validation.
     pub xml: Limits,
+    /// Separate input bounds for each opaque XML block before wrapping it.
+    pub embedded_xml: Limits,
     /// Number of transported signature blocks.
     pub signatures: usize,
 }
@@ -41,6 +43,7 @@ impl Default for Options {
                 ..DecodeLimits::default()
             },
             xml: Limits::default(),
+            embedded_xml: Limits::default(),
             signatures: 32,
         }
     }
@@ -62,11 +65,29 @@ impl McborDocument {
 
     /// Parse UTF-8 XML or a self-described mCBOR-DCC certificate.
     pub fn parse_auto(bytes: &[u8]) -> Result<Self> {
+        Self::parse_auto_with_options(bytes, Options::default())
+    }
+
+    /// Parse XML or mCBOR-DCC with inclusive wire budgets. COSE requires a
+    /// separate, explicit inspection or verification step.
+    pub fn parse_auto_with_options(bytes: &[u8], options: Options) -> Result<Self> {
+        if options
+            .cbor
+            .max_input_bytes
+            .is_some_and(|max| bytes.len() > max)
+        {
+            return Err(Error::Limit("CBOR input"));
+        }
         if bytes.starts_with(&[0xd9, 0xd9, 0xf7]) {
-            return Self::from_mcbor(bytes);
+            return Self::from_mcbor_with_options(bytes, options);
         }
         let xml = std::str::from_utf8(bytes).map_err(|_| Error::Invalid("UTF-8 DCC"))?;
-        let source = Document::parse(xml.strip_prefix('\u{feff}').unwrap_or(xml))?;
+        let source =
+            Document::parse_with_limits(xml.strip_prefix('\u{feff}').unwrap_or(xml), options.xml)?;
+        if source.signatures.len() > options.signatures {
+            return Err(Error::Limit("XML signatures"));
+        }
+        // Wire limits on the XML input do not apply to a generated CBOR encoding.
         Self::from_mcbor(&source.to_mcbor()?)
     }
 
@@ -78,9 +99,11 @@ impl McborDocument {
         let mut map = fields(*root)?;
         if map.remove("format") != Some(text("mCBOR-DCC"))
             || map.remove("formatVersion") != Some(V::Int(1.into()))
-            || map.get("schemaVersion") != Some(&text(SCHEMA_VERSION))
         {
             return Err(Error::Invalid("mCBOR-DCC format or version"));
+        }
+        if map.get("schemaVersion") != Some(&text(SCHEMA_VERSION)) {
+            return Err(Error::Unsupported("DCC schema version"));
         }
         let mut signatures = Vec::new();
         if let Some(raw) = map.remove("xmlSignatures") {
@@ -90,6 +113,7 @@ impl McborDocument {
             }
             for item in list {
                 let s = string(item)?;
+                crate::certificate::check_xml(&s, options.embedded_xml)?;
                 check_signature(&s, options.xml)?;
                 signatures.push(s);
             }

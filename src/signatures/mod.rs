@@ -2,6 +2,7 @@
 //! Supply public keys independently to authenticate the signer.
 use crate::{mcbor, Error, Result};
 mod algorithm;
+pub mod assessment;
 mod canonical;
 pub mod cose;
 mod keys;
@@ -69,6 +70,10 @@ pub struct SignatureResult {
     pub algorithm: Algorithm,
     /// Signature and reference checked successfully.
     pub valid: bool,
+    /// Index in the caller's pin list, never an embedded key index.
+    pub key_index: Option<usize>,
+    /// False when no key material was available.
+    pub checked: bool,
     /// Signature verified with an external trusted key.
     pub trusted: bool,
 }
@@ -133,8 +138,13 @@ impl<'a> Checks<'a> {
             }
         };
         let mut valid = false;
+        let mut key_index = None;
         if matches {
-            for key in keys.iter().filter(|k| k.algorithm() == algorithm) {
+            for (index, key) in keys
+                .iter()
+                .enumerate()
+                .filter(|(_, k)| k.algorithm() == algorithm)
+            {
                 if leaf.is_some() && embedded != Some(key.spki()) {
                     continue;
                 }
@@ -143,6 +153,9 @@ impl<'a> Checks<'a> {
                 }
                 self.attempts += 1;
                 if key.verify(data, sig, &[]) {
+                    if matches!(self.options.trust, Trust::Pinned(_)) {
+                        key_index = Some(index);
+                    }
                     valid = true;
                     break;
                 }
@@ -151,9 +164,20 @@ impl<'a> Checks<'a> {
         self.results.push(SignatureResult {
             algorithm,
             valid,
+            checked: !keys.is_empty(),
+            key_index,
             trusted: valid && !matches!(self.options.trust, Trust::Embedded),
         });
         Ok(())
+    }
+    fn unavailable(&mut self, algorithm: Algorithm) {
+        self.results.push(SignatureResult {
+            algorithm,
+            valid: false,
+            trusted: false,
+            checked: false,
+            key_index: None,
+        });
     }
     fn finish(self, schema_valid: bool) -> Report {
         let signatures = self.results;

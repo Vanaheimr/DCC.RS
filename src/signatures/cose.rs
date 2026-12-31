@@ -63,7 +63,63 @@ fn deterministic(bytes: &[u8], limits: mcbor::Options) -> Result<V> {
     Ok(v)
 }
 fn parse(bytes: &[u8], limits: mcbor::Options) -> Result<CoseSign> {
+    let object = envelope(bytes, limits)?;
+    McborDocument::from_mcbor_with_options(object.payload.as_deref().ok_or(BAD)?, limits)?;
+    Ok(object)
+}
+
+// Bound each nested decoder before COSE.RS interprets protected maps.
+fn wire(bytes: &[u8], limits: mcbor::Options) -> Result<V> {
     let value = deterministic(bytes, limits)?;
+    let V::Tag(98, inner) = &value else {
+        return Err(BAD);
+    };
+    let V::Array(parts) = inner.as_ref() else {
+        return Err(BAD);
+    };
+    let [V::Bytes(body), V::Map(_), V::Bytes(_), V::Array(slots)] = parts.as_slice() else {
+        return Err(BAD);
+    };
+    if slots.len() > limits.signatures {
+        return Err(Error::Limit("COSE signatures"));
+    }
+    if slots.is_empty() || !matches!(deterministic(body, limits)?, V::Map(_)) {
+        return Err(BAD);
+    }
+    for slot in slots {
+        let V::Array(fields) = slot else {
+            return Err(BAD);
+        };
+        let [V::Bytes(header), V::Map(_), V::Bytes(_)] = fields.as_slice() else {
+            return Err(BAD);
+        };
+        if !matches!(deterministic(header, limits)?, V::Map(_)) {
+            return Err(BAD);
+        }
+    }
+    Ok(value)
+}
+
+/// Decode an untrusted attached payload without checking any signatures.
+/// This operation cannot establish authenticity or authorize use of the payload.
+pub fn inspect_unverified(bytes: &[u8], limits: mcbor::Options) -> Result<McborDocument> {
+    let V::Tag(_, inner) = wire(bytes, limits)? else {
+        return Err(BAD);
+    };
+    let V::Array(parts) = *inner else {
+        return Err(BAD);
+    };
+    let [V::Bytes(header), _, V::Bytes(payload), _] = parts.as_slice() else {
+        return Err(BAD);
+    };
+    if header != &body()? {
+        return Err(BAD);
+    }
+    McborDocument::from_mcbor_with_options(payload, limits)
+}
+
+pub(super) fn envelope(bytes: &[u8], limits: mcbor::Options) -> Result<CoseSign> {
+    let value = wire(bytes, limits)?;
     let object = CoseSign::parse_cbor(
         &value,
         &CoseParseLimits {
@@ -78,7 +134,6 @@ fn parse(bytes: &[u8], limits: mcbor::Options) -> Result<CoseSign> {
     {
         return Err(BAD);
     }
-    McborDocument::from_mcbor_with_options(object.payload.as_deref().ok_or(BAD)?, limits)?;
     Ok(object)
 }
 
@@ -114,8 +169,8 @@ fn chain(value: &V) -> Result<(CoseCertificateChain, &[u8])> {
     Ok((CoseCertificateChain::from_cbor(value)?, leaf))
 }
 
-fn headers(s: &CoseSignature, limits: mcbor::Options) -> Result<Headers<'_>> {
-    deterministic(&s.protected_header_bytes, limits)?;
+fn headers(s: &CoseSignature) -> Result<Headers<'_>> {
+    // The protected map was already checked by wire().
     let p = &s.protected_header;
     let u = &s.unprotected_header;
     let alg = algorithm(p.get_int(1).ok_or(BAD)?, s.signature.len())?;
@@ -238,7 +293,7 @@ pub fn sign(payload: &[u8], key: &SigningKey, options: SignOptions<'_>) -> Resul
 pub fn append(bytes: &[u8], key: &SigningKey, options: SignOptions<'_>) -> Result<Vec<u8>> {
     let mut object = parse(bytes, options.limits)?;
     for s in &object.signatures {
-        headers(s, options.limits)?;
+        headers(s)?;
     }
     if object.signatures.len() >= options.limits.signatures {
         return Err(Error::Limit("COSE signatures"));
@@ -269,10 +324,24 @@ pub(crate) fn verify_inner(
     options: Options<'_>,
 ) -> Result<(Report, Vec<u8>)> {
     let object = parse(bytes, options.limits)?;
+    let (checks, payload) = evidence(object, aad, options, false)?;
+    Ok((checks.finish(true), payload))
+}
+
+pub(super) fn evidence<'a>(
+    object: CoseSign,
+    aad: &[u8],
+    options: Options<'a>,
+    assessment: bool,
+) -> Result<(Checks<'a>, Vec<u8>)> {
     let payload = object.payload.as_deref().ok_or(BAD)?;
     let mut checks = Checks::new(options);
     for s in &object.signatures {
-        let h = headers(s, options.limits)?;
+        let h = headers(s)?;
+        if assessment && h.spki.is_none() && matches!(options.trust, super::Trust::Embedded) {
+            checks.unavailable(h.algorithm);
+            continue;
+        }
         let data = CoseSign::to_be_signed_bytes(
             &object.protected_header_bytes,
             &s.protected_header_bytes,
@@ -281,5 +350,5 @@ pub(crate) fn verify_inner(
         )?;
         checks.check(h.algorithm, &data, &s.signature, h.spki, h.leaf, true)?;
     }
-    Ok((checks.finish(true), object.payload.ok_or(BAD)?))
+    Ok((checks, object.payload.ok_or(BAD)?))
 }

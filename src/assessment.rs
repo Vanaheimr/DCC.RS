@@ -2,6 +2,7 @@
 mod decisions;
 mod joint;
 mod models;
+mod verification;
 use crate::{
     decision::{Bounds, ConformityRule, GlobalRisk, SpecificRisk},
     dsi::{Quantity, Uncertainty},
@@ -15,6 +16,7 @@ pub use decisions::{
 pub use joint::assess_joint;
 pub use models::{calibrate, propagate_gum};
 use serde_json::{json, Value};
+pub use verification::{assess_cose, assess_xml, inspect_document};
 pub(crate) fn parse(input: &str) -> Result<Value> {
     if input.len() > 8 * 1024 * 1024 {
         return Err(Error::Limit("simulation JSON"));
@@ -47,8 +49,18 @@ pub(crate) fn count(v: &Value) -> Result<usize> {
 fn num(v: &Value) -> Result<Decimal> {
     number(text(v)?)
 }
-fn limits(v: &Value) -> Result<Limits> {
+/// Decode inclusive simulation limits with the same ceilings as WebAssembly.
+pub fn simulation_limits(settings: &str) -> Result<Limits> {
+    limits(&parse(settings)?)
+}
+
+pub(crate) fn limits(v: &Value) -> Result<Limits> {
     let mut l = Limits::default();
+    for field in ["maxTrials", "maxValues"] {
+        if v[field].as_i64().is_some_and(|x| x < 0) {
+            return Err(Error::Limit("negative simulation budget"));
+        }
+    }
     if let Some(t) = v.get("maxTrials") {
         l.trials = l.trials.min(count(t)?)
     }

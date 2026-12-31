@@ -5,6 +5,27 @@ const read = (name) => readFileSync(new URL('../' + name, import.meta.url));
 await init({ module_or_path: read('target/browser/dcc_bg.wasm') });
 const input = read('tests/fixtures/certificate.xml').toString('utf8');
 assert.equal(dcc.schemaVersion(), '3.4.0-rc.4');
+const issuer = new dcc.Signer('p256');
+try {
+    const valid = read('tests/fixtures/verified.xml').toString('utf8');
+    const xml = issuer.signXml(valid);
+    const bytes = issuer.signCose(dcc.encodeMcbor(valid), []);
+    const keys = [{ algorithm: 'p256', spki: Buffer.from(issuer.spki()).toString('base64') }];
+    for (const assess of [s => dcc.assessXml(xml, s), s => dcc.assessCose(bytes, [], s)]) {
+        const trusted = JSON.parse(assess(JSON.stringify({ keys })));
+        assert.equal(trusted.accepted, true);
+        assert.equal(trusted.signers[0].key, 0);
+        const embedded = JSON.parse(assess('{"embedded":true}'));
+        assert.equal(embedded.allValid, true);
+        assert.equal(embedded.accepted, false);
+        assert.equal(JSON.parse(assess('{"embedded":true,"keys":[]}')).integrity, 'notChecked');
+        assert.throws(() => assess('{"embedded":true,"maxKeyAttempts":0}'), /ERR_SIGNATURE_LIMIT_EXCEEDED/);
+    }
+    dcc.inspectDocument(bytes, 'auto', '{}');
+    assert.throws(() => dcc.inspectDocument(bytes, 'auto', '{"maxItems":1}'), /ERR_MCBOR_LIMIT_EXCEEDED/);
+} finally {
+    issuer.free();
+}
 const unused = () => { throw Error('unexpected draw'); };
 const half = { probability: '.5', samples: ['-1e-28', '0', '1e-28'] };
 const scalar = JSON.parse(dcc.monteCarlo(JSON.stringify(half), unused));

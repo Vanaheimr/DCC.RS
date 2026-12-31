@@ -270,6 +270,19 @@ fn context(n: Element<'_>, out: &mut Findings<'_>) {
     }
 }
 
+fn checked_date(value: &str) -> Result<Option<BigInt>> {
+    let year = value
+        .trim()
+        .trim_start_matches('-')
+        .split('-')
+        .next()
+        .unwrap_or_default();
+    if year.len() > 4096 {
+        return Err(Error::Limit("year digits"));
+    }
+    Ok(date(value))
+}
+
 fn date(value: &str) -> Option<BigInt> {
     let s = value.trim();
     let skip = usize::from(s.starts_with('-'));
@@ -394,8 +407,10 @@ fn dcc(
         "endPerformanceDate" if is(parent, D, "coreData") => {
             let start = parent
                 .and_then(|p| child(p, D, "beginPerformanceDate"))
-                .and_then(|b| date(&text(b)));
-            if !matches!((start,date(&text(n))),(Some(a),Some(b)) if a<=b) {
+                .map(|b| checked_date(&text(b)))
+                .transpose()?
+                .flatten();
+            if !matches!((start,checked_date(&text(n))?),(Some(a),Some(b)) if a<=b) {
                 out.report("DATE-ORDER")
             }
         }
