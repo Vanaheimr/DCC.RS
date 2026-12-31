@@ -2,6 +2,7 @@
 //! explicit row overrides and compact XML list columns.
 mod create;
 mod simulation;
+mod tables;
 mod uncertainty;
 mod value;
 mod xml;

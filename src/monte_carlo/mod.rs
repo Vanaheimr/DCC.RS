@@ -187,7 +187,7 @@ pub(crate) fn divide(n: BigInt, d: &BigInt) -> BigInt {
         q
     }
 }
-fn root(n: BigInt, d: &BigInt) -> BigInt {
+pub(crate) fn root(n: BigInt, d: &BigInt) -> BigInt {
     let mut q = (&n / d).sqrt();
     let mid = (&q * 2u8 + 1u8).pow(2) * d;
     let four = n * 4u8;

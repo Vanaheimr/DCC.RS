@@ -1,5 +1,31 @@
 //! Browser bindings for the pinned DCC profile.
 mod simulation;
+
+/// Two-sided coverage factor for decimal degrees or the Gaussian limit "INF".
+#[wasm_bindgen(js_name=studentFactor)]
+pub fn student_factor(probability: &str, degrees: &str) -> Result<String, JsError> {
+    use crate::{assessment::number, gum::Degrees};
+    let df = if degrees == "INF" {
+        Degrees::Infinite
+    } else {
+        Degrees::Finite(number(degrees).map_err(error)?)
+    };
+    crate::gum::student_factor(&number(probability).map_err(error)?, &df)
+        .map(|k| k.to_string())
+        .map_err(error)
+}
+
+/// Propagate GUM models and compute signed budgets with decimal JSON.
+#[wasm_bindgen(js_name=propagateGum)]
+pub fn propagate_gum(settings: &str) -> Result<String, JsError> {
+    crate::assessment::propagate_gum(settings).map_err(error)
+}
+/// Evaluate calibration tables and check permissible errors.
+#[wasm_bindgen(js_name=calibrate)]
+pub fn calibrate(settings: &str) -> Result<String, JsError> {
+    crate::assessment::calibrate(settings).map_err(error)
+}
+
 use crate::{
     mcbor::McborDocument,
     schema, schematron,

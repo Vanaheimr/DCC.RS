@@ -1,4 +1,5 @@
 //! Decimal-string JSON bindings shared with WebAssembly.
+mod models;
 use crate::{
     decision::{Bounds, ConformityRule, GlobalRisk, SpecificRisk},
     dsi::{Quantity, Uncertainty},
@@ -6,6 +7,7 @@ use crate::{
     monte_carlo::*,
     parse_decimal as dec, Decimal, Error, Measurement, Result,
 };
+pub use models::{calibrate, propagate_gum};
 use serde_json::{json, Value};
 pub(crate) fn parse(input: &str) -> Result<Value> {
     if input.len() > 8 * 1024 * 1024 {
@@ -169,27 +171,25 @@ fn mpe(v: &Value) -> Result<SpecificRisk> {
         .uncertainty()
         .ok_or(Error::Invalid("missing uncertainty"))?;
     let k = num(&v["k"])?;
-    let relative = num(&v["relativeMpePercent"])?;
-    if live.unit() != reference.unit()
-        || live.prefix() != reference.prefix()
-        || relative.is_negative()
-        || !k.compare_quantity(&u.effective_coverage_factor()).is_eq()
+    if !k.compare_quantity(&u.effective_coverage_factor()).is_eq()
+        || reference.uncertainty().is_some()
     {
-        return Err(Error::Invalid("incompatible MPE inputs"));
+        return Err(Error::Invalid(
+            "normal MPE requires a known reference and the stated factor",
+        ));
     }
-    let x = reference.value();
-    let magnitude = if x.is_negative() {
-        Decimal::from_int(0)?.checked_sub(x)?
-    } else {
-        x.clone()
+    let rule = crate::calibration::Mpe {
+        percent: num(&v["relativeMpePercent"])?,
+        floor: dec("0")?,
+        guarded: v["guarded"].as_bool().ok_or(Error::Invalid("MPE guard"))?,
     };
-    let limit = multiply(&magnitude, &multiply(&relative, &dec(".01")?)?)?;
+    let result = rule.check(&live, &reference, &k)?;
     ConformityRule::mpe_normal(
-        &live.value().checked_sub(x)?,
-        &limit,
-        u.magnitude(),
+        &result.systematic,
+        &result.limit,
+        &result.uncertainty,
         &k,
-        v["guarded"].as_bool().ok_or(Error::Invalid("MPE guard"))?,
+        rule.guarded,
     )
 }
 fn sample_values(q: &Quantity, unit: &str) -> Result<Vec<Decimal>> {

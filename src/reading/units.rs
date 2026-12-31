@@ -23,7 +23,7 @@ fn power(s: &str) -> Result<UnitExponent> {
     })
 }
 
-pub(super) fn parse(text: &str) -> Result<(UnitExpr, Prefix)> {
+pub(crate) fn parse(text: &str) -> Result<(UnitExpr, Prefix)> {
     let raw = text.strip_prefix('\\').ok_or(Error::Invalid("unit"))?;
     let (mut prefix, mut rest) = (Prefix::None, raw);
     if let Some((p, tail)) = raw.split_once('\\') {
@@ -71,7 +71,7 @@ pub(super) fn parse(text: &str) -> Result<(UnitExpr, Prefix)> {
     Ok((UnitExpr::product(factors)?, prefix))
 }
 
-pub(super) fn format(unit: &UnitExpr, prefix: Prefix) -> Result<String> {
+pub(crate) fn format(unit: &UnitExpr, prefix: Prefix) -> Result<String> {
     let mut out = String::new();
     let mut push = |named: &NamedUnit, exp: UnitExponent| -> Result<()> {
         let NamedUnit::Standard(base) = named else {

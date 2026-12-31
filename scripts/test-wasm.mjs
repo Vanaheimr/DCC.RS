@@ -83,3 +83,27 @@ assert.equal(observed.consumer, '0.5');
 assert.equal(observed.producer, null);
 assert.throws(() => assess({ kind: 'standard', tolerance, unit: '\\ampere', xml: observed.xml }), /unit/);
 assert.throws(() => assess({ kind: 'pairs', tolerance, pairs: [['0', '0']], maxValues: 1 }), /Limit exceeded/);
+
+// GUM G.6.4 and signed budgets, including the two matrix encodings.
+assert.equal(dcc.studentFactor('.95', 'INF'), '1.9599639845400542');
+assert.equal(dcc.studentFactor('.5', '1.999'), '1');
+assert.throws(() => dcc.studentFactor('1', '3'), /probability/);
+const propagate = request => JSON.parse(dcc.propagateGum(JSON.stringify(request)));
+const calibrate = request => JSON.parse(dcc.calibrate(JSON.stringify(request)));
+for (const format of ['compact', 'structured']) {
+    const params = { format, jacobian: [['1', '-1']], budget: { degrees: ['10', '20'], probability: '.95' } };
+    const prediction = propagate({ ...params, covariance: [['1', '0'], ['0', '4']] });
+    assert.equal(prediction.budget.coverage.table, '27');
+    assert.equal(prediction.budget.k, '2.0518305164802856');
+    assert.deepEqual(propagate({ ...params, xml: prediction.xml }).budget, prediction.budget);
+    const options = { percent: '.1', guarded: true };
+    const curve = calibrate({ ...options, format, live: '200.20 V',
+        reference: ['(100 ±0.02) V, k=2', '(300 ±0.06) V, k=2'], indicated: ['100.10 V', '300.30 V'] });
+    const imported = calibrate({ ...options, transfer: curve.transfer });
+    assert.equal(imported.mpe.compliant, false);
+    assert.deepEqual(imported.received, curve.corrected);
+    assert.deepEqual(imported.corrected, curve.corrected);
+    assert.throws(() => calibrate({ transfer: curve.transfer, live: '2 V' }), /ambiguous/);
+}
+assert.throws(() => calibrate({ reference: ['1 V', '2 V'], indicated: ['1 V', '1000 mV'], live: '1 V' }), /points/);
+assert.throws(() => propagate({ covariance: [['1']], jacobian: [['1']], budget: { degrees: [] } }), /degrees/);

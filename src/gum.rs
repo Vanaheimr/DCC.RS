@@ -2,10 +2,14 @@
 //!
 //! Each input decimal is lifted onto an integer grid S = 10^28. The covariance
 //! is stored over S^3, so signed products in J U J^T sum exactly over S^5.
+mod budget;
+mod student;
 use crate::reading::parse_unit;
 use crate::{Decimal, Error, Result};
+pub use budget::{Budget, BudgetCoverage, Contribution, Degrees, Pair};
 use num_bigint::{BigInt, Sign};
 use num_traits::{One, Zero};
+pub use student::student_factor;
 
 /// Maximum number of input or output coordinates.
 pub const MAX_DIMENSION: usize = 64;

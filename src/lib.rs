@@ -7,6 +7,7 @@
     all(target_arch = "wasm32", target_os = "unknown")
 ))]
 pub mod assessment;
+pub mod calibration;
 mod certificate;
 pub mod decision;
 pub mod dsi;

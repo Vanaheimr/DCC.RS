@@ -41,7 +41,8 @@ for authenticated verification and `openCose`. Use `new dcc.Signer(algorithm)`
 for ephemeral keys on a secure origin with browser randomness. Release both
 handles with `.free()` in a finally block. The browser surface covers
 validation, document codecs, signatures and Monte Carlo simulation.
-First-order GUM and decision APIs remain native.
+First-order GUM, budgets, calibration and MPE also run in WebAssembly.
+DCC statement and decision rule APIs remain native.
 
 ## Check semantics and issue decisions
 
@@ -317,6 +318,77 @@ products. Sensitivities must already use the covariance coordinates.
 Integer arithmetic keeps moments exact and rounds standard and expanded
 uncertainties independently to 130 fractional places. Inputs are limited to
 64 coordinates, 64 outputs, 29 coefficient digits and 28 fractional places.
+
+## Coverage factors and uncertainty budgets
+
+Use `gum::DccGum::budget` with a fixed factor or `budget_for_probability`
+with one `Degrees` per input. Each input receives half of each incident
+covariance cross term. Its allocated fraction can be negative, or undefined
+when variance cancels. The probability path requires positive variance
+and independent active contributions when any active variance is estimated.
+The Welch–Satterthwaite denominator stays rational through selection of the
+integer table row. Only the displayed degrees are rounded.
+
+`gum::student_factor` and WebAssembly `studentFactor` return the two-sided
+central Student-t factor at 16 fractional places. The supported probability
+range is [10⁻¹², 1 − 10⁻¹²]. Supply degrees in [1, 10²⁸] or use
+`Degrees::Infinite` (JSON string `"INF"`) for the normal limit.
+
+```rust
+use vanaheimr_dcc::{gum::{DccGum, Degrees}, parse_decimal as d};
+# fn example() -> vanaheimr_dcc::Result<()> {
+let g = DccGum::from_covariance(&[vec![d("1")?, d("0")?], vec![d("0")?, d("4")?]])?;
+let budget = g.budget_for_probability(
+    &[d("1")?, d("-1")?],
+    &[Degrees::Finite(d("10")?), Degrees::Finite(d("20")?)],
+    &d("0.95")?,
+)?;
+assert_eq!(budget.result.coverage_factor.to_string(), "2.0518305164802856");
+# Ok(())
+# }
+# example().unwrap();
+```
+
+`dsi::Matrix` reads and writes covariance columns in structured or compact
+XML. Its `gum()` method checks the unit products, dimensions, symmetry and
+positive semidefiniteness. Use a single Jacobian row for a budget and
+one or more rows for ordinary propagation.
+
+## Calibration curves and maximum permissible errors
+
+`calibration::CalibrationCurve::new` pairs equal-length reference and
+indication vectors, converts prefixes and sorts by indication. Duplicate
+indications are invalid. `evaluate` linearly interpolates the correction and
+standard uncertainty. It combines independent live uncertainty in quadrature.
+Extrapolation requires explicit opt-in. `evaluate_correlated` accepts a
+correlation matrix ordered by sorted correction points followed by the live
+reading. It uses the right-hand reference slope at an interior knot.
+Interpolation uses 96 decimal places internally. Results use the live prefix.
+
+`calibration::Mpe::check` compares a live reading directly with a reference
+in the reference prefix. `check_evaluation` uses the curve result and its
+uncertainty. The limit is the larger of the absolute floor and the relative
+percentage of the absolute reference. Guarding subtracts expanded uncertainty.
+A negative remaining limit rejects even zero error.
+
+```js
+const model = JSON.parse(dcc.propagateGum(JSON.stringify({
+    covariance: [["1", "0"], ["0", "4"]], jacobian: [["1", "-1"]],
+    budget: { degrees: ["10", "20"], probability: "0.95" }, format: "compact"
+})));
+const observation = JSON.parse(dcc.calibrate(JSON.stringify({
+    reference: ["(100 ±0.02) V, k=2", "(300 ±0.06) V, k=2"],
+    indicated: ["100.10 V", "300.30 V"], live: "200.20 V",
+    percent: "0.1", guarded: true, format: "structured"
+})));
+```
+
+The optional native feature `assessment-json` exposes `propagate_gum` and
+`calibrate` with the same JSON protocol. A requested format adds a covariance
+fragment (`xml`) or a curve `transfer` with two D-SI tables and the live and
+corrected mCBOR readings. Pass the transfer in place of the input readings,
+together with the same decision options. Use structured tables for rows
+with different uncertainty kinds.
 
 ## GUM validation and conformity assessment
 

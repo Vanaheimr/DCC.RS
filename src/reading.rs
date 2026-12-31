@@ -1,7 +1,7 @@
 use crate::{parse_decimal, Decimal, Error, Measurement, Result};
 use metrological_cbor::{Distribution, NamedUnit, Prefix, Uncertainty, Unit, UnitExpr};
 use roxmltree::Node;
-mod units;
+pub(crate) mod units;
 
 pub(crate) const SI: &str = "https://ptb.de/si";
 

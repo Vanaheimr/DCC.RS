@@ -181,7 +181,7 @@ impl Matrix {
         }
         None
     }
-    fn read(node: Node<'_, '_>, compact: bool) -> Result<Self> {
+    pub(super) fn read(node: Node<'_, '_>, compact: bool) -> Result<Self> {
         let mut fields = Fields::new(node)?;
         let mut columns = Vec::new();
         while fields.matches("column") {
