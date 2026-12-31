@@ -39,6 +39,49 @@ fn error(e: crate::Error) -> JsError {
     JsError::new(&e.to_string())
 }
 
+/// Classify one decimal reading with an external scalar rule.
+#[wasm_bindgen(js_name=decide)]
+pub fn decide(
+    rule: &str,
+    value: &str,
+    unit: &str,
+    expanded: Option<String>,
+) -> Result<String, JsError> {
+    crate::assessment::decide(rule, value, unit, expanded.as_deref())
+        .map(str::to_owned)
+        .map_err(error)
+}
+
+/// Test tolerance and acceptance independently for a JSON array of decimal strings.
+#[wasm_bindgen(js_name=decideJoint)]
+pub fn decide_joint(rule: &str, point: &str) -> Result<String, JsError> {
+    crate::assessment::decide_joint(rule, point).map_err(error)
+}
+
+/// Estimate joint risks from samples or a seeded Gaussian model.
+#[wasm_bindgen(js_name=assessJoint)]
+pub fn assess_joint(settings: &str) -> Result<String, JsError> {
+    crate::assessment::assess_joint(settings).map_err(error)
+}
+
+/// Return canonical XML with new statements in an unsigned draft.
+#[wasm_bindgen(js_name=issueStatements)]
+pub fn issue_statements(xml: &str, rule: &str) -> Result<String, JsError> {
+    crate::assessment::issue_statements(xml, rule).map_err(error)
+}
+
+/// Check XML statements against the externally agreed rule.
+#[wasm_bindgen(js_name=checkStatements)]
+pub fn check_statements(xml: &str, rule: &str) -> Result<String, JsError> {
+    crate::assessment::check_statements(xml, rule).map_err(error)
+}
+
+/// Check mCBOR-DCC statements against the externally agreed rule.
+#[wasm_bindgen(js_name=checkMcborStatements)]
+pub fn check_mcbor_statements(bytes: &[u8], rule: &str) -> Result<String, JsError> {
+    crate::assessment::check_mcbor_statements(bytes, rule).map_err(error)
+}
+
 /// Count direct XMLDSig blocks after bounded XML parsing, independently of XSD.
 #[wasm_bindgen(js_name = xmlSignatureCount)]
 pub fn xml_signature_count(source: &str) -> Result<usize, JsError> {

@@ -7,7 +7,7 @@ use crate::{
 };
 use std::fmt::Write;
 
-fn matrix(x: &Value) -> Result<Vec<Vec<Decimal>>> {
+pub(super) fn matrix(x: &Value) -> Result<Vec<Vec<Decimal>>> {
     let rows = array(x)?;
     if rows.len() > MAX_DIMENSION
         || rows

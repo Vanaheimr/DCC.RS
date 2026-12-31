@@ -147,7 +147,7 @@ fn dot(x: &[BigInt], y: &[BigInt]) -> BigInt {
 
 // Normalize simple SI products without treating prefixes as interchangeable.
 // The order of factors is immaterial. A square expands into two identical terms.
-fn factors(text: &str) -> Result<Vec<String>> {
+pub(crate) fn factors(text: &str) -> Result<Vec<String>> {
     if text == "\\one" {
         return Ok(Vec::new());
     }

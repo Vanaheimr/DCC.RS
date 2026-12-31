@@ -42,7 +42,7 @@ for ephemeral keys on a secure origin with browser randomness. Release both
 handles with `.free()` in a finally block. The browser surface covers
 validation, document codecs, signatures and Monte Carlo simulation.
 First-order GUM, budgets, calibration and MPE also run in WebAssembly.
-DCC statement and decision rule APIs remain native.
+Scalar and joint decisions, joint risk estimation and DCC statement checks run on both targets.
 
 ## Check semantics and issue decisions
 
@@ -75,6 +75,63 @@ quantities, then use `decision::matches_statement` to check the convention,
 ordered references, status values and list shape. The conventions
 `DCC-Decision/1` and `DCC-Joint/1` belong to the interoperability profile.
 Use `decision::ConformityRule` for probabilities and risk estimation.
+
+### Decisions in WebAssembly
+
+Supply rules separately from the certificate. Pass decimal quantities as
+strings. The following example assumes an initialized module and an
+unsigned draft containing identified real quantities in volts.
+
+```js
+const rule = JSON.stringify({
+    mode: 'nonBinary', unit: '\\volt', tolerance: { upper: '1' }, multiplier: '0.5',
+});
+const status = dcc.decide(rule, '0.8', '\\volt', '0.4'); // conditionalPass
+const issued = dcc.issueStatements(draftXml, rule);
+const xmlReport = JSON.parse(dcc.checkStatements(issued, rule));
+const binaryReport = JSON.parse(dcc.checkMcborStatements(dcc.encodeMcbor(issued), rule));
+```
+
+Choose `binary`, `nonBinary`, `passOnly` or `failOnly`. Each interval has
+a `lower` or `upper` endpoint or both. For simple acceptance omit the guard.
+Otherwise supply exactly one of `acceptance` (an interval), `guard` (a fixed
+width) or `multiplier` (a multiple of expanded uncertainty).
+
+```js
+const axes = [{ lower: '-1', upper: '1' }, { lower: '-1', upper: '1' }];
+const joint = {
+    units: ['\\volt', '\\ampere'], tolerance: { box: axes },
+    acceptance: { center: ['0','0'], shape: [['1','0'],['0','1']], radius: '1' },
+    individual: axes,
+};
+const point = ['0.8','0.8'];
+const verdict = JSON.parse(dcc.decideJoint(JSON.stringify(joint), JSON.stringify(point)));
+// Inside tolerance, outside the acceptance disk.
+const estimate = JSON.parse(dcc.assessJoint(JSON.stringify({
+    ...joint, kind: 'samples', measured: point, minimum: '0.95',
+    samples: [point, ['1.1','0'], ['0','0']],
+})));
+```
+
+For a multivariate certificate pass `JSON.stringify({ joint })` as the
+statement rule. The aggregate statement comes first, then one binary
+statement per axis. The profile uses all result data entries in document
+order and requires each to be an identified scalar D-SI real. Issuance
+refuses signed documents and existing statements. Checking leaves signed
+input untouched. Inspect `consistent` independently of XSD validity
+(`valid`), Schematron error codes (`errors`) and signature verification.
+Schema rejections return `rejected` and diagnostics. Missing statements,
+unsupported data and invalid rules raise errors.
+
+`assessJoint` counts whole sample rows. The probability test uses the
+exact hit count. For global risks supply `kind: 'pairs'` with `pairs` of
+property and indication vectors. Seeded simulations use `trials`, a
+decimal integer string `seed` and `means`. Use `normal` with `covariance`
+and a matching unit matrix `products`, or `correlated` with `u` and
+`correlations`. Both require `measured` and `minimum`. For `process`,
+supply process covariance, `products`, error covariance `errors` and
+optional `bias`. The usual `maxTrials` and `maxValues` limits apply.
+Native callers can use the same JSON interface under `assessment-json`.
 
 ## Validate and edit a complete certificate
 

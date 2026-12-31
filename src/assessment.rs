@@ -1,4 +1,6 @@
 //! Decimal-string JSON bindings shared with WebAssembly.
+mod decisions;
+mod joint;
 mod models;
 use crate::{
     decision::{Bounds, ConformityRule, GlobalRisk, SpecificRisk},
@@ -7,6 +9,10 @@ use crate::{
     monte_carlo::*,
     parse_decimal as dec, Decimal, Error, Measurement, Result,
 };
+pub use decisions::{
+    check_mcbor_statements, check_statements, decide, decide_joint, issue_statements,
+};
+pub use joint::assess_joint;
 pub use models::{calibrate, propagate_gum};
 use serde_json::{json, Value};
 pub(crate) fn parse(input: &str) -> Result<Value> {

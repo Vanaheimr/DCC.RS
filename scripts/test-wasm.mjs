@@ -43,10 +43,40 @@ assert.ok(JSON.parse(dcc.validateSchematron(input)).findings.some((f) => f.id ==
 const bytes = dcc.encodeMcbor(input);
 assert.equal(dcc.decodeMcbor(bytes), dcc.canonicalXml(input));
 assert.throws(() => dcc.decodeMcbor(bytes.slice(0, -1)));
+const rule = JSON.stringify({ mode: 'nonBinary', unit: '\\volt', tolerance: { upper: '1' }, guard: '.2' });
+assert.equal(dcc.decide(rule, '.8', '\\volt'), 'conditionalPass');
+assert.equal(dcc.decide(rule, '1.2000000000000000000000000001', '\\volt'), 'fail');
+assert.throws(() => dcc.decide(rule, '.8', '\\ampere'), /decision unit/);
+const draft = input.replace(/<text>.*?<\/text>/g, '').replace('<quantity ', '<quantity id="q1" ');
+const issued = dcc.issueStatements(draft, rule);
+const report = JSON.parse(dcc.checkStatements(issued, rule));
+assert.ok(report.consistent && report.valid);
+assert.deepEqual(report.statuses, ['pass']);
+assert.deepEqual(JSON.parse(dcc.checkMcborStatements(dcc.encodeMcbor(issued), rule)), report);
+assert.throws(() => dcc.issueStatements(issued, rule), /existing statements/);
+assert.throws(() => dcc.checkStatements(draft, rule), /missing statements/);
+assert.throws(() => dcc.checkMcborStatements(bytes.slice(0, -1), rule));
+assert.equal(JSON.parse(dcc.checkStatements(issued, rule.replace('.2', '.1'))).consistent, false);
+const jointRule = {
+    units: ['\\one', '\\one'],
+    tolerance: { box: [{ upper: '1' }, { upper: '1' }] },
+    acceptance: { center: ['0', '0'], shape: [['1','0'],['0','1']] },
+};
+const corner = JSON.parse(dcc.decideJoint(JSON.stringify(jointRule), '[".8",".8"]'));
+assert.ok(corner.conforms && !corner.accepted);
+const sample = { ...jointRule, kind: 'samples', measured: ['0','0'], minimum: '.6666666666666666666666666667',
+    samples: [['0','1'], ['1','1'], ['2','2']] };
+assert.throws(() => dcc.assessJoint(JSON.stringify({ ...sample, acceptence: jointRule.acceptance })), /unknown decision field/);
+const estimate = JSON.parse(dcc.assessJoint(JSON.stringify(sample)));
+assert.equal(estimate.hits, 2);
+assert.equal(estimate.meets, false);
+assert.throws(() => dcc.assessJoint(JSON.stringify({ ...sample, maxValues: 5 })), /Limit exceeded/);
 const signer = new dcc.Signer('ed25519');
 const key = new dcc.TrustedKey('ed25519', signer.spki());
 try {
     const xml = signer.signXml(input);
+    assert.throws(() => dcc.issueStatements(signer.signXml(draft), rule), /signed XML/);
+    assert.equal(JSON.parse(dcc.checkStatements(signer.signXml(issued), rule)).consistent, true);
     assert.equal(dcc.xmlSignatureCount(xml), 1);
     assert.equal(JSON.parse(key.verifyXml(xml)).authenticated, true);
     assert.equal(JSON.parse(dcc.verifyXml(xml)).authenticated, false);

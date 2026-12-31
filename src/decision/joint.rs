@@ -85,9 +85,16 @@ impl JointRegion {
         if self.len() != point.len() {
             return Err(Error::Invalid("joint point dimension"));
         }
-        let x = values(point)?;
+        // Gaussian draws can have more fractional places than the rule.
+        // Scale all point coordinates together, without rounding at an edge.
+        let places = crate::monte_carlo::scale_of(point.iter())?.max(28);
+        let factor = BigInt::from(10).pow((places - 28) as u32);
+        let x = point
+            .iter()
+            .map(|v| crate::monte_carlo::scaled(v, places))
+            .collect::<Result<Vec<_>>>()?;
         Ok(match &self.0 {
-            Region::Cartesian(b) => b.iter().zip(x).all(|(a, v)| a.contains(&v)),
+            Region::Cartesian(b) => b.iter().zip(x).all(|(a, v)| a.scaled(&factor).contains(&v)),
             Region::Ellipsoid {
                 center,
                 shape,
@@ -95,13 +102,14 @@ impl JointRegion {
             } => {
                 // The augmented matrix [shape, delta; delta^T, radius^2] is PSD
                 // exactly on the ellipsoid, even when the shape is singular.
-                // Multiply the whole matrix by S^2 to keep integral entries.
+                // Scale the first n rows and columns by S*factor and the last by S.
                 let s = grid();
+                let shape_scale = &s * &factor * &factor;
                 let mut block = Vec::with_capacity(x.len() + 1);
                 let mut last = Vec::with_capacity(x.len() + 1);
                 for ((row, v), c) in shape.iter().zip(x).zip(center) {
-                    let delta = (v - c) * &s;
-                    let mut r: Vec<_> = row.iter().map(|y| y * &s).collect();
+                    let delta = (v - c * &factor) * &s;
+                    let mut r: Vec<_> = row.iter().map(|y| y * &shape_scale).collect();
                     r.push(delta.clone());
                     block.push(r);
                     last.push(delta);
