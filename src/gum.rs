@@ -54,7 +54,7 @@ pub(crate) fn lift(x: &Decimal) -> Result<BigInt> {
     Ok(coefficient * BigInt::from(10).pow((28 + x.exponent()) as u32))
 }
 
-fn decimal(n: &BigInt, scale: usize) -> Result<Decimal> {
+pub(crate) fn decimal(n: &BigInt, scale: usize) -> Result<Decimal> {
     if n.is_zero() {
         return Ok(Decimal::from_int(0)?);
     }
@@ -101,13 +101,20 @@ fn rows(input: &[Vec<Decimal>], width: usize) -> Result<Matrix> {
 // Fraction-free symmetric elimination. A zero pivot in a PSD matrix must
 // have a zero residual row. Skipping it permits singular covariances.
 pub(crate) fn validate(matrix: &Matrix) -> Result<()> {
-    let n = matrix.len();
-    let mut residual = matrix.clone();
-    let mut previous = BigInt::one();
-    for k in 0..n {
-        if (0..k).any(|j| matrix[k][j] != matrix[j][k]) {
+    factor(&mut matrix.clone()).map(|_| ())
+}
+
+// Keep upper pivot rows for subsequent Gaussian sampling and joint distances.
+pub(crate) fn factor(residual: &mut Matrix) -> Result<usize> {
+    let n = residual.len();
+    let mut rank = 0;
+    for (k, row) in residual.iter().enumerate() {
+        if (0..k).any(|j| row[j] != residual[j][k]) {
             return Err(Error::Invalid("asymmetric covariance"));
         }
+    }
+    let mut previous = BigInt::one();
+    for k in 0..n {
         let pivot = residual[k][k].clone();
         if pivot.sign() == Sign::Minus {
             return Err(Error::Invalid("indefinite covariance"));
@@ -125,8 +132,9 @@ pub(crate) fn validate(matrix: &Matrix) -> Result<()> {
             }
         }
         previous = pivot;
+        rank += 1;
     }
-    Ok(())
+    Ok(rank)
 }
 
 fn dot(x: &[BigInt], y: &[BigInt]) -> BigInt {

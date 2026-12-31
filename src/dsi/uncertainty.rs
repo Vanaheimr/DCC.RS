@@ -165,7 +165,7 @@ pub struct Covariance {
 /// Covariance data in the D-SI column-major order.
 #[derive(Clone, Debug)]
 pub struct Matrix {
-    compact: bool,
+    pub(super) compact: bool,
     /// Each column preserves the source grouping of covariance cells.
     pub columns: Vec<Vec<Covariance>>,
 }
@@ -256,8 +256,8 @@ pub enum Estimate {
 /// A univariate, bivariate or multivariate uncertainty. Retains the exact D-SI spelling.
 #[derive(Clone, Debug)]
 pub struct Uncertainty {
-    wrapper: Option<String>,
-    kind: String,
+    pub(super) wrapper: Option<String>,
+    pub(super) kind: String,
     /// The selected model.
     pub estimate: Estimate,
     /// Distribution, degrees of freedom and optional correlations.

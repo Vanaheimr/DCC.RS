@@ -8,7 +8,7 @@ A native Rust port of selected [DCC.NET](https://github.com/Vanaheimr/DCC.NET)
 and [DCC.TS](https://github.com/Vanaheimr/DCC.TS) features for PTB **DCC 3.4.0-rc.4**
 and **D-SI 2.3.0**. Validate certificates offline, read and write all four
 DCC rings, exchange complete mCBOR-DCC payloads and propagate correlated
-inputs with first-order GUM.
+inputs with first-order GUM and scalar or joint Monte Carlo simulation.
 
 ## WebAssembly
 
@@ -39,8 +39,9 @@ embedded keys and return JSON with separate integrity and trust results.
 Supply an independent DER SPKI to `new dcc.TrustedKey(algorithm, spki)`
 for authenticated verification and `openCose`. Use `new dcc.Signer(algorithm)`
 for ephemeral keys on a secure origin with browser randomness. Release both
-handles with `.free()` in a finally block. The browser surface currently covers
-validation, document codecs and signatures. GUM and decision APIs remain native.
+handles with `.free()` in a finally block. The browser surface covers
+validation, document codecs, signatures and Monte Carlo simulation.
+First-order GUM and decision APIs remain native.
 
 ## Check semantics and issue decisions
 
@@ -317,6 +318,94 @@ Integer arithmetic keeps moments exact and rounds standard and expanded
 uncertainties independently to 130 fractional places. Inputs are limited to
 64 coordinates, 64 outputs, 29 coefficient digits and 28 fractional places.
 
+## Monte Carlo propagation
+
+The [simulation module](src/monte_carlo/mod.rs) accepts exact decimal
+samples or a model closure. The caller supplies the model, distributions,
+coordinate units and seed. Evaluate all outputs of one trial together.
+
+```rust
+use vanaheimr_dcc::{monte_carlo::*, parse_decimal as d, Result};
+
+fn example() -> Result<()> {
+    let c = Coverage::new(d("0.95")?)?;
+    let mut random = Sampler::new(42);
+    let (a, b) = (d("-1")?, d("1")?);
+    let scalar = propagate(4096, &c, Interval::Shortest, || {
+        let x = random.rectangular(&a, &b)?;
+        multiply(&x, &x)
+    })?;
+    let xml = scalar.to_dsi(r"\one")?.to_xml();
+    assert!(xml.contains("coverageIntervalMU"));
+    let joint = propagate_many(4096, &c, Region::Ellipsoidal, || {
+        let x = random.triangular(&a, &b)?;
+        Ok(vec![x.clone(), multiply(&x, &x)?])
+    })?;
+    assert_eq!(joint.rank, 2);
+    Ok(())
+}
+example().unwrap();
+```
+
+- JCGM 101 scalar runs use `summarize`, `propagate` or `adaptive`. Symmetric
+  and shortest intervals use sample order statistics. Tied shortest
+  intervals select the first one. Adaptive runs monitor the mean, standard
+  uncertainty and both endpoints from at least two batches.
+- JCGM 102 vector runs use `summarize_many`, `propagate_many` or
+  `adaptive_many`. Covariance and rank use integer moments. Constant
+  coordinates have undefined correlations. Rectangles use the largest
+  marginal distance and ellipsoids use the Mahalanobis norm on the
+  sample support. Boundary ties count in full. `smallest_region` builds
+  a sparse histogram approximation. Joint adaptive runs require at least
+  eleven batches and monitor means, uncertainties, the largest correlation
+  eigenvalue and the coverage factor. Singular results cannot converge.
+- Set `Adaptive { max_batches, digits }` with one or two significant digits.
+  Inspect `converged` before using a pooled result. Each batch contains
+  `max(10000, ceil(100/(1-p)))` trials. The default budget allows one million
+  trials, two million scalar outputs and at most 64 coordinates. The entire
+  requested adaptive budget must fit. Fixed trial counts do not guarantee
+  the precision required by a particular measurement.
+- SplitMix64, 24-place uniform and normal draws and the chosen rounding
+  conventions define the reproducible interoperability profile. Keep the
+  same sampler across trials. `Gaussian::new` accepts a covariance matrix
+  in the caller's coordinate units, including singular matrices.
+  Inputs use at most 256 fractional places. Derived values must fit the
+  decimal model. D-SI region export requires simple units, a representable
+  positive semidefinite covariance and a coverage factor of at least one.
+
+### Browser simulation
+
+After WebAssembly initialization, use a synchronous callback returning
+decimal text or a JSON array of decimal strings. Pass settings as JSON.
+The result is JSON with decimal strings. Run large workloads in a worker.
+
+```js
+const random = new dcc.MonteCarloSampler(42n);
+try {
+    const scalar = JSON.parse(dcc.monteCarlo(
+        JSON.stringify({ trials: 4096, probability: "0.95", interval: "shortest" }),
+        () => random.triangular("-1", "1"),
+    ));
+    const joint = JSON.parse(dcc.monteCarloMany(
+        JSON.stringify({ maxBatches: 12, digits: 2, region: "ellipsoidal" }),
+        () => JSON.stringify([random.normal("0", "1"), random.normal("0", "1")]),
+    ));
+    console.log(scalar.lower, scalar.upper, joint.converged, joint.covariance);
+} finally {
+    random.free();
+}
+```
+
+Use `samples` instead of a trial count to summarize an existing array.
+Pass a placeholder callback in that mode. Scalar `unit` requests D-SI
+`resultXml` and `capture: true` also exports ordered draws as `xml`.
+Use `sampleXml` with its matching `unit` to recompute the statistics.
+Joint `units` requests both `compactXml` and `structuredXml`. Set `bins`
+with vector samples for histogram cells. `maxTrials` and `maxValues`
+can lower the default limits. For correlated inputs, construct
+`MonteCarloGaussian` with JSON texts for means and covariance, parse
+`draw(random)` as JSON and release the object with `.free()`.
+
 ## Development
 
 Use stable Rust with Cargo, rustfmt and Clippy. The lockfile records the
@@ -338,7 +427,8 @@ cargo test --release --locked
 
 The [conformance suite](https://github.com/Vanaheimr/DCCConformanceTests)
 compares XML, binary measurements, signatures and GUM results with independent references.
-Monte Carlo propagation and process risk estimation remain future work.
+Monte Carlo cases include independent decimal and projection references.
+Process risk estimation remains future work.
 
 The Rust implementation is licensed under Apache-2.0. The unmodified PTB
 DCC and D-SI schemas retain their [LGPL v3](schemas/COPYING.LESSER) notices.

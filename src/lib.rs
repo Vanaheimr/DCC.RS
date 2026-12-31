@@ -7,6 +7,7 @@ pub mod decision;
 pub mod dsi;
 pub mod gum;
 pub mod model;
+pub mod monte_carlo;
 mod reading;
 mod reading_cbor;
 pub mod schema;

@@ -1,4 +1,5 @@
 //! Browser bindings for the pinned DCC profile.
+mod simulation;
 use crate::{
     mcbor::McborDocument,
     schema, schematron,

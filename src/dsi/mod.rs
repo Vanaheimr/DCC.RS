@@ -1,6 +1,7 @@
 //! D-SI 2.3.0 quantities. The typed model distinguishes shared defaults,
 //! explicit row overrides and compact XML list columns.
 mod create;
+mod simulation;
 mod uncertainty;
 mod value;
 mod xml;

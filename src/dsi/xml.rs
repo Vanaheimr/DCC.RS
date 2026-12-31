@@ -11,6 +11,12 @@ pub struct Column<T> {
     values: Vec<T>,
 }
 impl<T> Column<T> {
+    pub(super) fn list(name: &str, values: Vec<T>) -> Self {
+        Self {
+            name: name.into(),
+            values,
+        }
+    }
     pub(super) fn single(name: &'static str, value: T) -> Self {
         Self {
             name: name.to_owned(),

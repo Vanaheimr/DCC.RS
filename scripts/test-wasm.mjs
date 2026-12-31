@@ -5,6 +5,35 @@ const read = (name) => readFileSync(new URL('../' + name, import.meta.url));
 await init({ module_or_path: read('target/browser/dcc_bg.wasm') });
 const input = read('tests/fixtures/certificate.xml').toString('utf8');
 assert.equal(dcc.schemaVersion(), '3.4.0-rc.4');
+const unused = () => { throw Error('unexpected draw'); };
+const half = { probability: '.5', samples: ['-1e-28', '0', '1e-28'] };
+const scalar = JSON.parse(dcc.monteCarlo(JSON.stringify(half), unused));
+assert.equal(scalar.mean, '0');
+assert.throws(() => dcc.monteCarlo(JSON.stringify({ ...half, trials: 128 }), unused), /one simulation input/);
+assert.throws(() => dcc.monteCarlo('{"trials":128,"capture":true}', unused), /capture/);
+assert.equal(scalar.u, '0.' + '0'.repeat(27) + '1');
+const random = new dcc.MonteCarloSampler(5n);
+try {
+    const result = JSON.parse(dcc.monteCarlo(
+        JSON.stringify({ trials: 128, unit: '\\volt', capture: true }),
+        () => random.rectangular('-1', '1'),
+    ));
+    const imported = JSON.parse(dcc.monteCarlo(
+        JSON.stringify({ sampleXml: result.xml, unit: '\\volt' }), unused,
+    ));
+    assert.equal(imported.resultXml, result.resultXml);
+    assert.throws(() => dcc.monteCarlo(JSON.stringify({ sampleXml: result.xml, unit: '\\one' }), unused));
+    const joint = JSON.parse(dcc.monteCarloMany('{"trials":32}', () => {
+        const x = random.normal('0', '1');
+        return JSON.stringify([x, x]);
+    }));
+    assert.equal(joint.rank, 1);
+    assert.equal(joint.correlation[0][1], '1');
+    assert.throws(() => dcc.monteCarloMany('{"maxBatches":11,"maxTrials":109999}', unused), /Limit exceeded/);
+    assert.throws(() => dcc.monteCarlo('{"trials":128}', unused), /model callback/);
+} finally {
+    random.free();
+}
 dcc.validateXml(input);
 assert.equal(dcc.xmlSignatureCount(input), 0);
 assert.equal(dcc.xmlSignatureCount(input.replace('<customer>', '<customer><!-- <ds:Signature/> -->')), 0);
