@@ -6,6 +6,33 @@ use vanaheimr_dcc::{
 const INPUT: &str = include_str!("fixtures/certificate.xml");
 
 #[test]
+fn shared_uncertainty_stays_compact_until_a_parameter_varies_by_reading() {
+    let source = INPUT.replace(
+        r"<s:real><s:value>-0.000</s:value><s:unit>\volt</s:unit></s:real>",
+        r"<s:realListXMLList><s:valueXMLList>1 2 3</s:valueXMLList><s:unitXMLList>\volt</s:unitXMLList>
+        <s:expandedUncXMLList><s:uncertaintyXMLList>0.3000</s:uncertaintyXMLList>
+        <s:coverageFactorXMLList>2.0</s:coverageFactorXMLList>
+        <s:coverageProbabilityXMLList>NaN</s:coverageProbabilityXMLList>
+        <s:distributionXMLList>normal</s:distributionXMLList></s:expandedUncXMLList></s:realListXMLList>",
+    );
+    for (distribution, expected) in [
+        ("normal", "0.3000"),
+        ("normal rectangular normal", "0.3000 0.3000 0.3000"),
+    ] {
+        let input = source.replace("normal", distribution);
+        let doc = Document::parse(&input).unwrap();
+        let xml = doc.to_canonical_xml().unwrap();
+        assert!(xml.contains(&format!(
+            "<si:uncertaintyXMLList>{expected}</si:uncertaintyXMLList>"
+        )));
+        let wire = doc.to_mcbor().unwrap();
+        let decoded = McborDocument::from_mcbor(&wire).unwrap();
+        assert_eq!(decoded.to_canonical_xml().unwrap(), xml);
+        assert_eq!(decoded.to_mcbor().unwrap(), wire);
+    }
+}
+
+#[test]
 fn editable_body_and_auto_detection() {
     let source = Document::parse(INPUT).unwrap();
     let wire = source.to_mcbor().unwrap();

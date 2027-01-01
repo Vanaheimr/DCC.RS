@@ -260,10 +260,24 @@ impl Column {
         let tag = format!("si:{}", self.name);
         w.begin(&tag)?;
         let start = w.open()?;
-        let rows = if self.name == "realListXMLList" {
-            row_count(&self.children)
-        } else {
-            rows
+        let rows = match self.name.as_str() {
+            "realListXMLList" => row_count(&self.children),
+            // A completely shared uncertainty describes the list once. Expand
+            // magnitudes only when a sibling has one entry per reading.
+            "expandedUncXMLList"
+            | "coverageIntervalXMLList"
+            | "standardMUXMLList"
+            | "expandedMUXMLList"
+            | "coverageIntervalMUXMLList"
+                if rows > 1
+                    && self
+                        .children
+                        .iter()
+                        .all(|c| c.value.split_ascii_whitespace().count() == 1) =>
+            {
+                1
+            }
+            _ => rows,
         };
         if self.children.is_empty() {
             self.write_values(w, rows)?;
