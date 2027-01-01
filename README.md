@@ -188,7 +188,9 @@ Native callers can use the same JSON interface under `assessment-json`.
 
 Use `schema::validate(xml)` for XSD validation alone. `Document::parse`
 also builds the typed certificate. The embedded DCC, D-SI and XMLDSig
-schemas are compiled once per thread. Instance schema hints never trigger
+schemas and their validation automata are prepared once per thread. Each
+document gets its own validation runtime, identifiers and diagnostics.
+Instance schema hints never trigger
 network or filesystem access. XML byte, node and depth limits apply before
 validation. Schema errors include the instance path when available.
 
@@ -340,8 +342,10 @@ the measurement tag alone cannot represent them.
 
 `McborDocument::parse_auto` accepts UTF-8 XML or a complete payload.
 `from_mcbor_with_options` applies CBOR limits, XML bounds and a signature
-count limit. Decoding validates the reconstructed XML offline and checks
-the deterministic encoding against the original bytes. Use
+count limit. Decoding validates the reconstructed XML offline once, then
+checks both canonical XML and deterministic CBOR byte for byte. The immutable
+document can emit those same bytes without re-running XSD validation. Output
+limits still apply. Edited drafts must pass validation again. Use
 `Certificate::from_mcbor` and `Certificate::to_mcbor` for editable unsigned
 certificates. XMLDSig blocks travel as opaque XML. Encoding rejects changes
 to signed XML. Verification, trust decisions and COSE envelopes are separate.

@@ -97,7 +97,19 @@ impl<'a> Document<'a> {
     /// Rebuild the canonical DCC wire representation. This is not XMLDSig C14N.
     /// A signed document that would change must be transported via [Self::as_xml].
     pub fn to_canonical_xml(&self) -> Result<String> {
-        let xml = self.body.render(self.limits, &self.signatures)?;
+        self.canonical_with_limits(self.limits)
+    }
+
+    fn canonical_with_limits(&self, limits: Limits) -> Result<String> {
+        let xml = self.body.serialize(limits, &self.signatures)?;
+        if xml == self.source {
+            // The input already passed XSD. An encoder may request stricter limits.
+            if limits != self.limits {
+                crate::certificate::document(&xml, limits)?;
+            }
+        } else {
+            schema::validate_with_limits(&xml, limits)?;
+        }
         if self.signed && !self.matches_canonical(&xml) {
             return Err(Error::Unsupported("non-canonical signed XML"));
         }
@@ -130,10 +142,16 @@ impl Certificate {
     }
 
     fn render(&self, limits: Limits, signatures: &[&str]) -> Result<String> {
-        let mut writer = Writer::new(limits, signatures);
-        self.write(&mut writer, ROOT)?;
-        let xml = writer.finish();
+        let xml = self.serialize(limits, signatures)?;
         schema::validate_with_limits(&xml, limits)?;
         Ok(xml)
+    }
+
+    // Private writer only. Callers must validate the result or establish byte
+    // identity with an already validated, immutable document.
+    fn serialize(&self, limits: Limits, signatures: &[&str]) -> Result<String> {
+        let mut writer = Writer::new(limits, signatures);
+        self.write(&mut writer, ROOT)?;
+        Ok(writer.finish())
     }
 }

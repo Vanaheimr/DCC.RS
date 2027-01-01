@@ -56,6 +56,13 @@ try {
     random.free();
 }
 dcc.validateXml(input);
+// Prepared schema state must not carry a failed date check into the next input.
+const invalidDate = input.replace('2024-02-29', '2024-02-30');
+assert.notEqual(invalidDate, input);
+for (let i = 0; i < 3; i++) {
+    assert.throws(() => dcc.validateXml(invalidDate));
+    dcc.validateXml(input);
+}
 assert.equal(dcc.xmlSignatureCount(input), 0);
 assert.equal(dcc.xmlSignatureCount(input.replace('<customer>', '<customer><!-- <ds:Signature/> -->')), 0);
 assert.throws(() => dcc.validateXml('<other/>'));

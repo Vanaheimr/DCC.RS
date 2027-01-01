@@ -25,18 +25,30 @@ pub const SCHEMAS: [(&str, &[u8]); 3] = [
     ),
 ];
 
-thread_local! {
-    // SchemaSet interns names during validation and is not Sync.
-    static SCHEMA: std::result::Result<SchemaSet,String> = compile();
+// The validator borrows the schema and prepares content models and substitution
+// groups. Keep them together for the lifetime of the thread, including on WASM.
+self_cell::self_cell! {
+    struct PreparedSchema {
+        owner: SchemaSet,
+        #[not_covariant]
+        dependent: SchemaValidator,
+    }
 }
 
-fn compile() -> std::result::Result<SchemaSet, String> {
+thread_local! {
+    // SchemaSet interns names during validation and is not Sync.
+    static SCHEMA: std::result::Result<PreparedSchema,String> = compile();
+}
+
+fn compile() -> std::result::Result<PreparedSchema, String> {
     let mut schemas = SchemaSet::new();
     for (uri, bytes) in SCHEMAS {
         parse_schema_only(bytes, uri, &mut schemas).map_err(|e| e.to_string())?;
     }
     process_loaded_schemas(&mut schemas).map_err(|e| e.to_string())?;
-    Ok(schemas)
+    Ok(PreparedSchema::new(schemas, |set| {
+        SchemaValidator::new(set, ValidationFlags::empty())
+    }))
 }
 
 /// Validate a DCC offline. This does not check signatures or metrological rules.
@@ -58,7 +70,12 @@ pub(crate) fn checked_document(xml: &str, limits: Limits) -> Result<roxmltree::D
     if root.attribute("schemaVersion") != Some(SCHEMA_VERSION) {
         return Err(Error::Unsupported("DCC schema version"));
     }
-    SCHEMA.with(|s| check(xml, s.as_ref().map_err(|e| Error::Schema(e.clone()))?))?;
+    SCHEMA.with(|entry| {
+        entry
+            .as_ref()
+            .map_err(|e| Error::Schema(e.clone()))?
+            .with_dependent(|schema, validator| check(xml, schema, validator))
+    })?;
     Ok(doc)
 }
 
@@ -73,8 +90,8 @@ impl ValidationSink for FirstError<'_> {
     fn on_warning(&mut self, _: ValidationWarning) {}
 }
 
-fn check(xml: &str, schema: &SchemaSet) -> Result<()> {
-    let validator = SchemaValidator::new(schema, ValidationFlags::empty());
+fn check(xml: &str, schema: &SchemaSet, validator: &SchemaValidator<'_>) -> Result<()> {
+    // Never share per-document state, errors or ID/IDREF tables.
     let mut error = None;
     let mut runtime = validator.start_run(FirstError(&mut error));
     let outcome = drive_quick_xml(xml.as_bytes(), &mut runtime, schema)

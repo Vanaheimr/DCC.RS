@@ -9,7 +9,7 @@ const DCC: &str = "https://ptb.de/dcc";
 const DS: &str = "http://www.w3.org/2000/09/xmldsig#";
 
 /// Parsing bounds. Depth counts the certificate root as one level.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Limits {
     /// Maximum UTF-8 bytes.
     pub bytes: usize,

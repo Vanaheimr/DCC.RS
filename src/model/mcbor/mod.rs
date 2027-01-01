@@ -55,6 +55,7 @@ pub struct McborDocument {
     body: Certificate,
     signatures: Vec<String>,
     signed: bool,
+    validated_limits: Limits,
 }
 
 impl McborDocument {
@@ -122,12 +123,15 @@ impl McborDocument {
             signed: false,
             body: Certificate::unpack(object(map))?,
             signatures,
+            validated_limits: options.xml,
         };
-        let xml = result.render(options.xml)?;
+        // The parse below applies all XML limits and the full XSD once.
+        // Require an exact reconstruction before exposing the immutable model.
+        let xml = result.serialize(options.xml)?;
         let parsed = Document::parse_with_limits(&xml, options.xml)?;
         result.signed = parsed.signed;
         if parsed.signatures.len() != result.signatures.len()
-            || parsed.to_canonical_xml()? != xml
+            || parsed.body.serialize(options.xml, &parsed.signatures)? != xml
             || result.to_mcbor()? != bytes
         {
             return Err(Error::Invalid(
@@ -152,8 +156,8 @@ impl McborDocument {
         }
         Ok(self.body)
     }
-    fn render(&self, limits: Limits) -> Result<String> {
-        self.body.render(
+    fn serialize(&self, limits: Limits) -> Result<String> {
+        self.body.serialize(
             limits,
             &self
                 .signatures
@@ -164,7 +168,12 @@ impl McborDocument {
     }
     /// Emit the canonical XML profile, preserving signature bytes.
     pub fn to_canonical_xml(&self) -> Result<String> {
-        self.render(Limits::default())
+        let limits = Limits::default();
+        let xml = self.serialize(limits)?;
+        if self.validated_limits != limits {
+            document(&xml, limits)?;
+        }
+        Ok(xml)
     }
     /// Rebuild deterministic bytes from the decoded model.
     pub fn to_mcbor(&self) -> Result<Vec<u8>> {
@@ -218,14 +227,11 @@ impl Document<'_> {
         if self.signatures.len() > options.signatures {
             return Err(Error::Limit("XML signatures"));
         }
-        let xml = self.body.render(options.xml, &self.signatures)?;
-        if self.signed && !self.matches_canonical(&xml) {
-            return Err(Error::Unsupported("non-canonical signed XML"));
-        }
+        let xml = self.canonical_with_limits(options.xml)?;
         let bytes = self.body.encode_payload(&self.signatures)?;
         if self.signed {
             let restored =
-                McborDocument::from_mcbor_with_options(&bytes, options)?.render(options.xml)?;
+                McborDocument::from_mcbor_with_options(&bytes, options)?.serialize(options.xml)?;
             if restored != xml {
                 return Err(Error::Unsupported("signed XML changes in binary transport"));
             }

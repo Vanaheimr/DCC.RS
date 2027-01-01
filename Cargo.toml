@@ -41,6 +41,7 @@ der = { version = "0.8", features = ["derive"] }
 num-bigint = "0.5"
 num-traits = "0.2"
 roxmltree = "0.21"
+self_cell = "1"
 quick-xml = "0.42"
 xsd-schema = { version = "0.4.1", default-features = false }
 

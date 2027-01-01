@@ -6,6 +6,59 @@ use vanaheimr_dcc::{
 const INPUT: &str = include_str!("fixtures/certificate.xml");
 
 #[test]
+fn prepared_schema_keeps_document_state_local() {
+    let bad = INPUT.replace("2024-02-29", "2024-02-30");
+    let worker = || {
+        for _ in 0..3 {
+            assert!(matches!(Document::parse(&bad), Err(Error::Schema(_))));
+            let doc = Document::parse(INPUT).unwrap();
+            let canonical = doc.to_canonical_xml().unwrap();
+            let reparsed = Document::parse(&canonical).unwrap();
+            assert_eq!(reparsed.to_canonical_xml().unwrap(), canonical);
+            let wire = reparsed.to_mcbor().unwrap();
+            let mut altered = wire.clone();
+            let index = altered
+                .windows(10)
+                .position(|w| w == b"2024-02-29")
+                .unwrap();
+            altered[index + 8..index + 10].copy_from_slice(b"30");
+            assert!(matches!(
+                McborDocument::from_mcbor(&altered),
+                Err(Error::Schema(_))
+            ));
+            let good = McborDocument::from_mcbor(&wire).unwrap();
+            assert_eq!(good.to_canonical_xml().unwrap(), canonical);
+            assert_eq!(good.to_mcbor().unwrap(), wire);
+        }
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(worker);
+        worker();
+    });
+}
+
+#[test]
+fn canonical_source_still_obeys_tighter_limits_and_drafts_are_revalidated() {
+    let canonical = Document::parse(INPUT).unwrap().to_canonical_xml().unwrap();
+    let doc = Document::parse(&canonical).unwrap();
+    let mut options = Options::default();
+    options.xml.elements = 1;
+    assert!(matches!(
+        doc.to_mcbor_with_options(options),
+        Err(Error::Limit(_))
+    ));
+    let bytes = doc.to_mcbor().unwrap();
+    assert!(matches!(
+        McborDocument::from_mcbor_with_options(&bytes, options),
+        Err(Error::Limit(_))
+    ));
+    let mut draft = Certificate::from_mcbor(&bytes).unwrap();
+    draft.administrative_data.core_data.begin_performance_date = "2024-02-30".into();
+    assert!(draft.to_canonical_xml().is_err());
+    assert!(draft.to_mcbor().is_err());
+}
+
+#[test]
 fn shared_uncertainty_stays_compact_until_a_parameter_varies_by_reading() {
     let source = INPUT.replace(
         r"<s:real><s:value>-0.000</s:value><s:unit>\volt</s:unit></s:real>",
