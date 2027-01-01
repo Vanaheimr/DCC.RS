@@ -49,7 +49,7 @@ jobs:
           cargo +stable tree --locked
       - run: cargo +stable test --all-features --locked
       - run: cargo +stable test --release --all-features --locked
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
       - run: node scripts/build-wasm.mjs --install

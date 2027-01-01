@@ -2,7 +2,7 @@
 use super::algorithm::Hash;
 use crate::{Error, Result};
 use fips205::pre_hash::*;
-use sha3::{
+use shake::{
     digest::{ExtendableOutput, Update},
     Shake128, Shake256,
 };

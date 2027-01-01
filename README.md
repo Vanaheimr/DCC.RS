@@ -13,7 +13,7 @@ inputs with first-order GUM and scalar or joint Monte Carlo simulation.
 ## WebAssembly
 
 Build the browser module with Node.js 26, stable Rust, rustup, curl and tar.
-The installer adds `wasm32-unknown-unknown` and verifies wasm-bindgen 0.2.131
+The installer adds `wasm32-unknown-unknown` and verifies wasm-bindgen 0.2.132
 against pinned SHA-256 digests on x64 Linux and Windows. On other platforms
 provide that CLI on PATH or set `WASM_BINDGEN` to its absolute path.
 

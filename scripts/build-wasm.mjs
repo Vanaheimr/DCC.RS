@@ -6,10 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
-const version = '0.2.131';
+const version = '0.2.132';
 const platforms = {
-    win32: ['pc-windows-msvc', '35616827d8492f35aaca103a83ef0fe8a8f6b09b0f3996b892a79b80e5aebae2'],
-    linux: ['unknown-linux-musl', '98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862'],
+    win32: ['pc-windows-msvc', 'f3d052c0278859568b04c5e7a23594b8eae7a2f009c7ac5a33299e447ac938b5'],
+    linux: ['unknown-linux-musl', 'b541dbefbab6f8aa68dd86bc0f52a3877bd5ef042bc851639616536ead9bc630'],
 };
 const run = (command, ...args) => execFileSync(command, args, { stdio: 'inherit' });
 const target = 'wasm32-unknown-unknown';
