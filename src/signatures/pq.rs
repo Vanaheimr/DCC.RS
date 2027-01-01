@@ -133,7 +133,6 @@ pub(super) fn slh_generate(index: u8) -> Result<(Vec<u8>, Vec<u8>)> {
         Ok((pk.into_bytes().to_vec(), sk.into_bytes().to_vec()))
     })
 }
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn slh_public(index: u8, sk: &[u8]) -> Result<Vec<u8>> {
     use fips205::traits::{SerDes, Signer};
     slh!(index, {

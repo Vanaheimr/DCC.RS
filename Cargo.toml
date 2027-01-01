@@ -16,15 +16,13 @@ serde_json = "1"
 getrandom = { version = "0.4", features = ["wasm_js"] }
 getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-pkcs8 = { version = "0.11", features = ["encryption", "pem"] }
-sec1 = { version = "0.8", features = ["der"] }
-subtle = "2"
-
 [features]
 assessment-json = ["dep:serde_json"]
 
 [dependencies]
+pkcs8 = { version = "0.11", features = ["encryption", "pem"] }
+sec1 = { version = "0.8", features = ["der"] }
+subtle = "2"
 serde_json = { version = "1", optional = true }
 base64 = "0.22"
 metrological-cbor = { git = "https://github.com/Vanaheimr/MetrologicalCBOR.RS.git", branch = "master" }

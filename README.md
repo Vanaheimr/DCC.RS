@@ -437,7 +437,43 @@ The importer checks the profile, derives the public key and requires the
 canonical encoding. It accepts up to 4,096 bytes of plaintext DER, 8,192
 bytes of encrypted PEM and 10,000,000 PBKDF2 iterations. Exported documents
 are cleared on drop. Clear caller-owned passwords and input buffers too.
-The WebAssembly API keeps private keys inside the browser.
+### Encrypted exchange in WebAssembly
+
+The `Signer` binding shares the native PKCS#8 profile and limits above.
+Ordinary `new dcc.Signer(id)` and imported handles have no private export.
+Opt into encrypted PEM export when generating a transfer key. The JS
+binding has no plaintext export. Here `password` comes from the caller.
+
+```js
+const sender = dcc.Signer.generateExportable('ed25519');
+try {
+    const pin = sender.spki();
+    const pem = sender.exportEncryptedPkcs8PrivateKeyPem(password);
+    const receiver = dcc.Signer.importEncryptedPkcs8PrivateKeyPem('ed25519', pem, password);
+    try {
+        const restored = receiver.spki();
+        if (pin.length !== restored.length || pin.some((b, i) => b !== restored[i]))
+            throw Error('Unexpected public key');
+        const signed = receiver.signXml(xml);
+        const trusted = new dcc.TrustedKey('ed25519', pin);
+        try {
+            const result = JSON.parse(trusted.verifyXml(signed));
+            if (!result.valid || !result.authenticated) throw Error('Unverified transfer');
+        } finally { trusted.free(); }
+    } finally { receiver.free(); }
+} finally { sender.free(); }
+```
+
+For dual signatures, call `coSignXml` for both signers, passing the first
+result to the second. Use `signCose` followed by `appendCose` with identical
+external AAD. Verify the complete result with both pins and `RequireHybrid`.
+The append operation does not establish trust in prior signatures.
+
+The synchronous password KDF and signature calls can be slow. Use a
+dedicated worker, discard handles in `finally` and terminate the worker
+after use. Export restrictions are API behavior. The Wasm heap is accessible
+to code in the same execution context, and JavaScript strings cannot be
+reliably scrubbed. Never log passwords, PEM or key material.
 
 ## Propagate uncertainty
 

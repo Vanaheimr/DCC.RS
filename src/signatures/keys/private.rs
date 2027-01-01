@@ -1,4 +1,4 @@
-//! Native PKCS#8 exchange for the DCC signing profiles.
+//! PKCS#8 exchange for the DCC signing profiles.
 use super::{
     pq, spki, Algorithm, Classic, Composite, Ml, Secret, SigningKey, Slh, Traditional,
     VerificationKey,

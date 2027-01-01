@@ -245,16 +245,57 @@ impl TrustedKey {
     }
 }
 
-/// Ephemeral signing key. JS callers can export only the public SPKI.
+/// Signing handle. Only generateExportable opts into encrypted private export.
 #[wasm_bindgen]
-pub struct Signer(SigningKey);
+pub struct Signer(SigningKey, bool);
 #[wasm_bindgen]
 impl Signer {
     #[wasm_bindgen(constructor)]
     pub fn new(algorithm: &str) -> Result<Signer, JsError> {
         SigningKey::generate(algorithm.parse::<Algorithm>().map_err(error)?)
-            .map(Self)
+            .map(|key| Self(key, false))
             .map_err(error)
+    }
+    /// Generate a fresh key for encrypted transfer. No plaintext export is exposed.
+    #[wasm_bindgen(js_name = generateExportable)]
+    pub fn generate_exportable(algorithm: &str) -> Result<Signer, JsError> {
+        SigningKey::generate(algorithm.parse().map_err(error)?)
+            .map(|key| Self(key, true))
+            .map_err(error)
+    }
+    /// PBES2 with PBKDF2-HMAC-SHA256 and AES-256-CBC. Defaults to 600,000
+    /// iterations. Low work factors are only appropriate for disposable test keys.
+    #[wasm_bindgen(js_name = exportEncryptedPkcs8PrivateKeyPem)]
+    pub fn export_encrypted(
+        &self,
+        password: String,
+        iterations: Option<f64>,
+    ) -> Result<String, JsError> {
+        let password = zeroize::Zeroizing::new(password);
+        if !self.1 {
+            return Err(JsError::new("Private export not enabled"));
+        }
+        let count = iterations.unwrap_or(600_000.0);
+        if count.fract() != 0.0 || !(1.0..=10_000_000.0).contains(&count) {
+            return Err(JsError::new("Invalid iteration count"));
+        }
+        self.0
+            .to_encrypted_pkcs8_pem_with_iterations(&password, count as u32)
+            .map(|pem| pem.to_string())
+            .map_err(|_| JsError::new("Encrypted key export failed"))
+    }
+    /// Import one encrypted PEM into a non-exportable handle. Check the
+    /// returned SPKI against an independently trusted public key before use.
+    #[wasm_bindgen(js_name = importEncryptedPkcs8PrivateKeyPem)]
+    pub fn import_encrypted(
+        algorithm: &str,
+        pem: &str,
+        password: String,
+    ) -> Result<Signer, JsError> {
+        let password = zeroize::Zeroizing::new(password);
+        SigningKey::from_encrypted_pkcs8_pem(algorithm.parse().map_err(error)?, pem, &password)
+            .map(|key| Self(key, false))
+            .map_err(|_| JsError::new("Encrypted key import failed"))
     }
     pub fn spki(&self) -> Vec<u8> {
         self.0.verification_key().spki().to_vec()
@@ -262,6 +303,24 @@ impl Signer {
     #[wasm_bindgen(js_name = signXml)]
     pub fn sign_xml(&self, source: &str) -> Result<String, JsError> {
         xml::sign(source, &self.0, false).map_err(error)
+    }
+    /// Sign in co-signing mode, including the first signature in the set.
+    #[wasm_bindgen(js_name = coSignXml)]
+    pub fn co_sign_xml(&self, source: &str) -> Result<String, JsError> {
+        xml::sign(source, &self.0, true).map_err(error)
+    }
+    /// Append without authenticating prior signers. Verify the complete envelope separately.
+    #[wasm_bindgen(js_name = appendCose)]
+    pub fn append_cose(&self, envelope: &[u8], aad: &[u8]) -> Result<Vec<u8>, JsError> {
+        cose::append(
+            envelope,
+            &self.0,
+            cose::SignOptions {
+                aad,
+                ..Default::default()
+            },
+        )
+        .map_err(error)
     }
     #[wasm_bindgen(js_name = signCose)]
     pub fn sign_cose(&self, payload: &[u8], aad: &[u8]) -> Result<Vec<u8>, JsError> {

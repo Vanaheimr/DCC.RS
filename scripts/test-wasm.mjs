@@ -5,6 +5,44 @@ const read = (name) => readFileSync(new URL('../' + name, import.meta.url));
 await init({ module_or_path: read('target/browser/dcc_bg.wasm') });
 const input = read('tests/fixtures/certificate.xml').toString('utf8');
 assert.equal(dcc.schemaVersion(), '3.4.0-rc.4');
+// Only encrypted keys cross the JS boundary. Fresh credentials stay local.
+const password = 'µ-🔐-' + crypto.randomUUID();
+const original = dcc.Signer.generateExportable('ml-dsa-44');
+const classic = new dcc.Signer('ed25519');
+try {
+    assert.throws(() => classic.exportEncryptedPkcs8PrivateKeyPem(password), /not enabled/);
+    for (const n of [0, -1, 0.1, 10_000_001, 2 ** 32 + 1, NaN, Infinity])
+        assert.throws(() => original.exportEncryptedPkcs8PrivateKeyPem(password, n), /iteration count/);
+    assert.throws(() => original.exportEncryptedPkcs8PrivateKeyPem('', 1000), /export failed/);
+    const pem = original.exportEncryptedPkcs8PrivateKeyPem(password);
+    assert.ok(pem.startsWith('-----BEGIN ENCRYPTED PRIVATE KEY-----'));
+    const sample = original.exportEncryptedPkcs8PrivateKeyPem(password, 1000);
+    assert.ok(sample !== original.exportEncryptedPkcs8PrivateKeyPem(password, 1000));
+    const restore = dcc.Signer.importEncryptedPkcs8PrivateKeyPem;
+    assert.throws(() => restore('ml-dsa-44', sample, password + '!'), /import failed/);
+    assert.throws(() => restore('ml-dsa-65', sample, password), /import failed/);
+    assert.throws(() => restore('ml-dsa-44', sample.slice(0, -8), password), /import failed/);
+    const imported = restore('ml-dsa-44', pem, password);
+    try {
+        assert.deepEqual(imported.spki(), original.spki());
+        assert.throws(() => imported.exportEncryptedPkcs8PrivateKeyPem(password), /not enabled/);
+        const keys = [classic, original].map((k, i) => ({
+            algorithm: i ? 'ml-dsa-44' : 'ed25519', spki: Buffer.from(k.spki()).toString('base64'),
+        }));
+        const settings = JSON.stringify({ keys, policy: 'RequireHybrid', schematron: false });
+        const xml = imported.coSignXml(classic.coSignXml(input));
+        const envelope = imported.appendCose(classic.signCose(dcc.encodeMcbor(input), [1]), [1]);
+        for (const result of [dcc.assessXml(xml, settings), dcc.assessCose(envelope, [1], settings)]) {
+            const report = JSON.parse(result);
+            assert.ok(report.allValid && report.authenticated);
+            assert.deepEqual(report.signers.map(s => s.key), [0, 1]);
+        }
+        assert.equal(JSON.parse(dcc.assessCose(envelope, [2], settings)).allValid, false);
+    } finally { imported.free(); }
+} finally {
+    classic.free();
+    original.free();
+}
 const issuer = new dcc.Signer('p256');
 try {
     const valid = read('tests/fixtures/verified.xml').toString('utf8');
