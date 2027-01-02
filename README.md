@@ -726,7 +726,8 @@ cargo test --release --locked
 The [conformance suite](https://github.com/Vanaheimr/DCCConformanceTests)
 compares XML, binary measurements, signatures and GUM results with independent references.
 Monte Carlo cases include independent decimal and projection references.
-Process risk estimation remains future work.
+Global process risks can be estimated from paired property and indication
+samples. Scalar assessments also support the `global_normal` model.
 
 The Rust implementation is licensed under Apache-2.0. The unmodified PTB
 DCC and D-SI schemas retain their [LGPL v3](schemas/COPYING.LESSER) notices.
